@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useDb } from '../app/session';
 import { addStarterPlan, startWorkout } from '../data/actions';
 import { live, useActiveWorkout, useLibrary, useRoutines } from '../data/queries';
 import { byPosition, nextRoutine } from '../domain/rotation';
 import { STARTER_PLANS } from '../domain/starters';
+import { Icon } from '../ui/Icon';
 import { SyncBadge } from '../ui/SyncBadge';
 
 export function Today() {
@@ -35,7 +36,10 @@ export function Today() {
     <div className="page">
       <div className="page-head">
         <h1>Today</h1>
-        <SyncBadge />
+        <div className="row">
+          <SyncBadge />
+          <Link className="icon-btn phone-only" to="/settings" aria-label="Settings"><Icon name="settings" /></Link>
+        </div>
       </div>
       {next ? (
         <section className="next" aria-label="Next workout">
@@ -56,9 +60,12 @@ export function Today() {
           <h2>Recent workouts</h2>
           <ul className="list">
             {recent.map((w) => (
-              <li key={w.id} className="list-link">
-                <strong className="grow">{w.name}</strong>
-                <span className="muted small">{new Date(w.started_at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+              <li key={w.id}>
+                <Link className="list-link" to={`/workouts/${w.id}`}>
+                  <strong className="grow">{w.name}</strong>
+                  <span className="muted small">{new Date(w.started_at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                  <Icon name="next" />
+                </Link>
               </li>
             ))}
           </ul>

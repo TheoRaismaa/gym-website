@@ -6,10 +6,12 @@ import { useActiveWorkout } from '../data/queries';
 import { ExerciseDetail, Exercises } from '../screens/Exercises';
 import { Login } from '../screens/Login';
 import { Muscles } from '../screens/Muscles';
+import { Progress } from '../screens/Progress';
 import { RoutineEdit, Routines } from '../screens/Routines';
 import { Settings } from '../screens/Settings';
 import { Today } from '../screens/Today';
 import { Workout } from '../screens/Workout';
+import { WorkoutDetail } from '../screens/WorkoutDetail';
 import { Icon } from '../ui/Icon';
 import { CrashScreen } from './CrashScreen';
 import { SessionProvider } from './session';
@@ -48,6 +50,8 @@ function Shell({ banner }: { banner: ReactNode }) {
           <Route path="/routines" element={<Routines />} />
           <Route path="/routines/:id" element={<RoutineEdit />} />
           <Route path="/muscles" element={<Muscles />} />
+          <Route path="/progress" element={<Progress />} />
+          <Route path="/workouts/:id" element={<WorkoutDetail />} />
           <Route path="/exercises" element={<Exercises />} />
           <Route path="/exercises/:id" element={<ExerciseDetail />} />
           <Route path="/settings" element={<Settings />} />
@@ -62,8 +66,10 @@ function Shell({ banner }: { banner: ReactNode }) {
         <NavLink to="/" end><Icon name="today" />Today</NavLink>
         <NavLink to="/routines"><Icon name="routines" />Routines</NavLink>
         <NavLink to="/muscles"><Icon name="muscles" />Muscles</NavLink>
+        <NavLink to="/progress"><Icon name="progress" />Progress</NavLink>
         <NavLink to="/exercises"><Icon name="exercises" />Exercises</NavLink>
-        <NavLink to="/settings"><Icon name="settings" />Settings</NavLink>
+        {/* Six don't fit on a phone. There, Settings is at the top of Today. */}
+        <NavLink to="/settings" className="wide-only"><Icon name="settings" />Settings</NavLink>
       </nav>
     </div>
   );

@@ -267,3 +267,31 @@ dialog::backdrop { background: rgb(0 0 0 / 0.7); }
 .choice span { min-height: 44px; display: grid; place-items: center; color: var(--muted); font-weight: 620; }
 .choice :checked + span { background: var(--text); color: var(--bg); }
 .choice :focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* ---------- progress ---------- */
+.big-number { margin-right: 4px; font-size: 3rem; line-height: 1; font-weight: 780; font-stretch: 120%; letter-spacing: -0.03em; font-variant-numeric: normal; }
+.chart { display: grid; gap: 8px; min-width: 0; }
+.chart-value { margin-right: 4px; font-size: 1.375rem; }
+.plot { min-width: 0; overflow: hidden; touch-action: pan-y; border-radius: var(--radius); }
+.plot text { fill: var(--muted); font-size: 12px; }
+.plot .grid { stroke: var(--line); }
+.plot .cross { stroke: var(--muted); }
+.plot .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.plot .mark { fill: var(--accent); }
+.plot .mark.other { fill: var(--shade-2); }
+summary { min-height: 32px; align-content: center; cursor: pointer; }
+table { width: 100%; border-collapse: collapse; }
+.chart th, .chart td { padding: 6px 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+.chart th { color: var(--muted); }
+.chart :is(th, td):last-child { text-align: right; }
+
+.calendar { table-layout: fixed; text-align: center; }
+.calendar th { padding: 4px 0; color: var(--muted); font-size: 0.8125rem; font-weight: 560; }
+.calendar td { padding: 3px 0; height: 46px; }
+.calendar td > span { width: 40px; height: 40px; margin: auto; display: grid; place-items: center; border-radius: 50%; position: relative; }
+.calendar .trained { background: var(--accent); color: var(--on-accent); font-weight: 720; }
+.calendar td[aria-current] > span { outline: 2px solid var(--text); outline-offset: 1px; }
+
+@media (max-width: 899px) { .nav .wide-only { display: none; } }
+@media (min-width: 900px) { .phone-only { display: none; } }

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const order = ['iphone-webkit', 'phone-chromium', 'desktop-chromium'];
 const invites = (process.env.E2E_INVITES ?? '').split(',');
@@ -16,6 +17,7 @@ async function check(page: Page, name: string) {
 const dock = (page: Page) => page.getByRole('complementary', { name: 'Current set' });
 
 test('logs a workout offline and shows it on another device', async ({ page, context, browser }) => {
+  test.setTimeout(150_000); // one long story, with an accessibility check on every screen
   const project = test.info().project.name;
   const email = `${project}-${Date.now()}@example.test`;
   const password = crypto.randomUUID();
@@ -104,8 +106,43 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await choose('Recovery');
   await expect(muscle(page, 'Chest')).toContainText(/About \d+%/);
   await check(page, '9-recovery');
-  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await check(page, '10-settings');
+
+  // Progress, still offline: streak, calendar, the workout itself, charts and body weight.
+  await page.getByRole('navigation').getByRole('link', { name: 'Progress' }).click();
+  await expect(page.getByText('1 week in a row')).toBeVisible();
+  await expect(page.getByRole('cell', { name: /, 1 workout$/ })).toHaveCount(1);
+  await check(page, '13-calendar');
+  await page.getByRole('main').getByRole('link', { name: /Upper 1/ }).click();
+  await page.getByRole('button', { name: /^Edit set 2, 62.5 kg × 7/ }).click();
+  await page.getByRole('dialog').getByLabel('Reps').fill('8');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('button', { name: /^Edit set 2, 62.5 kg × 8/ })).toBeVisible();
+  await check(page, '14-history');
+  await page.getByRole('main').getByRole('link', { name: 'Progress' }).click();
+  await choose('Charts');
+  await expect(page.getByRole('slider', { name: 'Training volume per week' })).toHaveAttribute('aria-valuetext', /^2 sets, week of/);
+  await expect(page.getByRole('slider', { name: 'Bench press, best set per workout' })).toHaveAttribute('aria-valuetext', /^79.2 kg/);
+  await check(page, '15-charts');
+  await choose('Body');
+  const day = (back: number) => page.evaluate((b) => {
+    const d = new Date();
+    d.setDate(d.getDate() - b);
+    return d.toLocaleDateString('sv');
+  }, back);
+  for (const [back, kg] of [[9, '81,4'], [4, '80.9'], [0, '80.6']] as const) {
+    await page.getByLabel('Body weight (kg)').fill(kg);
+    await page.getByLabel('Date').fill(await day(back));
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('listitem').filter({ hasText: `${kg.replace(',', '.')} kg` })).toBeVisible();
+  }
+  const graph = page.getByRole('slider', { name: 'Body weight over time' });
+  await expect(graph).toHaveAttribute('aria-valuetext', /^80.6 kg/);
+  await graph.press('Home');
+  await expect(graph).toHaveAttribute('aria-valuetext', /^81.4 kg/);
+  await check(page, '16-body');
   await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
 
   await context.setOffline(false);
@@ -128,11 +165,11 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await dock(computer).getByRole('button', { name: 'Add exercise' }).click();
   await computer.getByRole('dialog').getByRole('button', { name: /^Bench press/ }).click();
   await expect(computer.getByText('Last 62.5 kg × 6')).toBeVisible();
-  await expect(computer.getByText('Last 62.5 kg × 7')).toBeVisible();
+  await expect(computer.getByText('Last 62.5 kg × 8')).toBeVisible(); // as corrected in the history
   await expect(computer.getByLabel('Weight in kg')).toHaveValue('62.5');
 
   // The suggestion is offered, fills in on request, and can still be overridden.
-  await expect(computer.getByText('Aim for: 62.5 kg × 7, 8, 8')).toBeVisible();
+  await expect(computer.getByText('Aim for: 62.5 kg × 7, 9, 9')).toBeVisible();
   await computer.getByRole('button', { name: 'Use suggestion for Bench press' }).click();
   await expect(computer.getByText('Filled in')).toBeVisible();
   await expect(computer.getByLabel('Reps', { exact: true })).toHaveValue('7');
@@ -148,5 +185,23 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(muscle(computer, 'Chest')).toContainText('3 sets');
   await expect(computer.getByRole('radio', { name: 'Woman' })).toBeChecked();
   await check(computer, '12-muscles-computer');
+
+  // Body weight arrived too, and the exports hold all of it.
+  await computer.goto('/#/progress?view=body');
+  await expect(computer.getByRole('slider', { name: 'Body weight over time' })).toHaveAttribute('aria-valuetext', /^80.6 kg/);
+  await computer.goto('/#/settings');
+  const download = async (name: string) => {
+    const [file] = await Promise.all([computer.waitForEvent('download'), computer.getByRole('button', { name }).click()]);
+    return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') };
+  };
+  const json = await download('Everything (JSON)');
+  expect(json.name).toMatch(/^ironlog-everything-.*\.json$/);
+  const { tables } = JSON.parse(json.text);
+  expect(tables.body_measurements).toHaveLength(3);
+  expect(tables.sets.filter((s: { completed_at: string | null }) => s.completed_at)).toHaveLength(3);
+  expect(tables.routines).toHaveLength(4);
+  const csv = await download('Sets (CSV)');
+  expect(csv.text).toContain(',Upper 1,Bench press,2,working,external,62.5,8,');
+  expect((await download('Measurements (CSV)')).text).toContain(',Body weight,81.4,kg');
   await other.close();
 });

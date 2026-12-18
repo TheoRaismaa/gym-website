@@ -2,7 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type FormEvent } from 'react';
 import { useDb, useSession } from '../app/session';
 import { saveSettings } from '../data/actions';
-import { useSettings } from '../data/queries';
+import { deliver, exportFile, type ExportKind } from '../data/export';
+import { useLibrary, useSettings } from '../data/queries';
 import { supabase } from '../sync/supabase';
 import { NumberInput } from '../ui/NumberInput';
 import { Choice } from '../ui/Choice';
@@ -13,10 +14,21 @@ export function Settings() {
   const db = useDb();
   const { user, signOut, signedIn } = useSession();
   const settings = useSettings();
+  const library = useLibrary();
   const waiting = useLiveQuery(() => db.outbox.count(), [db]) ?? 0;
   const [leaving, setLeaving] = useState(false);
   const [message, setMessage] = useState('');
-  if (!settings) return null;
+  const [exportError, setExportError] = useState('');
+  if (!settings || !library) return null;
+
+  const download = async (kind: ExportKind) => {
+    setExportError('');
+    try {
+      await deliver(await exportFile(db, kind, library));
+    } catch {
+      setExportError('The file couldn’t be made. Try again.');
+    }
+  };
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,6 +77,16 @@ export function Settings() {
               onValue={(v) => v !== null && void saveSettings(db, { secondaryValue: v })} />
           </label>
         </div>
+      </section>
+      <section className="stack">
+        <h2>Your data</h2>
+        <p className="muted">Save a copy now and then. It’s your backup, because the free database has none. It includes everything on this device, also what hasn’t synced.</p>
+        <div className="row wrap">
+          <button className="btn" onClick={() => void download('json')}>Everything (JSON)</button>
+          <button className="btn" onClick={() => void download('sets')}>Sets (CSV)</button>
+          <button className="btn" onClick={() => void download('measurements')}>Measurements (CSV)</button>
+        </div>
+        {exportError && <p className="error" role="alert">{exportError}</p>}
       </section>
       <form className="stack" onSubmit={changePassword}>
         <h2>Change password</h2>

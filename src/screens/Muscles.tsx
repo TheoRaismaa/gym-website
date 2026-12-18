@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useDb } from '../app/session';
 import { saveSettings } from '../data/actions';
 import { useLibrary, useSettings, useTrainedSets } from '../data/queries';
+import { dayOf, midnight } from '../domain/dates';
 import { MUSCLES, MUSCLE_IDS } from '../domain/muscles';
 import type { UserSettings } from '../domain/types';
 import { DAY, recovery, setsPerMuscle, type TrainedSet } from '../domain/volume';
@@ -11,15 +12,6 @@ import { Choice } from '../ui/Choice';
 import { Coverage } from '../ui/Coverage';
 
 const NONE = new Set<string>();
-const dayText = (time: number) => {
-  const d = new Date(time);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-/** Midnight in local time, some days later if asked. Goes through the calendar, so clock changes don't matter. */
-const midnight = (day: string, plus = 0) => {
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(y, m - 1, d + plus).getTime();
-};
 
 export function Muscles() {
   const db = useDb();
@@ -28,8 +20,8 @@ export function Muscles() {
   const trained = useTrainedSets(library);
   const [view, setView] = useState<'sets' | 'recovery'>('sets');
   const [period, setPeriod] = useState<'7' | '30' | 'custom'>('7');
-  const [from, setFrom] = useState(() => dayText(Date.now() - 13 * DAY));
-  const [to, setTo] = useState(() => dayText(Date.now()));
+  const [from, setFrom] = useState(() => dayOf(Date.now() - 13 * DAY));
+  const [to, setTo] = useState(() => dayOf(Date.now()));
   if (!library || !settings || !trained) return null;
 
   const now = Date.now();
@@ -77,7 +69,7 @@ function RecoveryView({ trained, settings, now }: { trained: TrainedSet[]; setti
   const ordered = [...MUSCLE_IDS].sort((a, b) => state[a].percent - state[b].percent);
   const when = (time: number) => new Date(time).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   const ago = (time: number) => {
-    const days = Math.round((midnight(dayText(now)) - midnight(dayText(time))) / DAY);
+    const days = Math.round((midnight(dayOf(now)) - midnight(dayOf(time))) / DAY);
     return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
   };
   return (

@@ -9,7 +9,8 @@ export default defineConfig({
   fullyParallel: true,
   workers: 3,
   reporter: 'list',
-  outputDir: './test-results',
+  // Chromium can't finish downloads into a Windows folder shared with a container, so this can be moved.
+  outputDir: process.env.E2E_OUTPUT ?? './test-results',
   use: { baseURL: process.env.E2E_URL ?? 'http://localhost:4173', trace: 'retain-on-failure' },
   projects: [
     { name: 'iphone-webkit', use: { ...devices['iPhone 13'] } },
