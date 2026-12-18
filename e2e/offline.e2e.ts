@@ -25,7 +25,10 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await page.goto('/');
   await check(page, '1-login');
   // Offline use must be prepared already here, before logging in.
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, undefined, { timeout: 20_000 });
+  // (waitForFunction would not work: it takes the promise itself as a yes.)
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 20_000 })
+    .toBe('activated');
   await page.getByRole('button', { name: 'I have an invite code' }).click();
   await page.getByLabel('Invite code').fill(invites[order.indexOf(project)]);
   await page.getByLabel('Email').fill(email);
