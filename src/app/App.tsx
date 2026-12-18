@@ -1,6 +1,6 @@
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { APP_NAME } from '../config';
 import { useActiveWorkout, useHasData } from '../data/queries';
 import { ExerciseDetail, Exercises } from '../screens/Exercises';
@@ -37,8 +37,21 @@ export function App() {
 function Shell({ banner }: { banner: ReactNode }) {
   const active = useActiveWorkout();
   const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
   // Braces matter: newer browsers return a promise here, and React would call it as a cleanup function.
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    main.current?.scrollTo(0, 0);
+  }, [pathname]);
+  useEffect(() => {
+    // On a phone only <main> scrolls. iPhones move the whole page for the keyboard, and can leave it there.
+    const view = window.visualViewport;
+    const settle = () => {
+      if (matchMedia('(max-width: 899px)').matches && view!.scale === 1 && view!.height >= window.innerHeight - 1) window.scrollTo(0, 0);
+    };
+    view?.addEventListener('resize', settle);
+    return () => view?.removeEventListener('resize', settle);
+  }, []);
   useRestAlarm();
   const { signOut } = useSession();
   const ready = useHasData();
@@ -59,7 +72,7 @@ function Shell({ banner }: { banner: ReactNode }) {
     <div className="app">
       {/* Never during a workout. */}
       {active === null && banner}
-      <main>
+      <main ref={main}>
         <Routes>
           <Route path="/" element={<Today />} />
           <Route path="/workout" element={<Workout />} />

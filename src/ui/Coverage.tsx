@@ -7,17 +7,19 @@ import { BodyMap, sharedNote, type Shade } from './BodyMap';
 
 export const setCount = (n: number) => `${Math.round(n * 10) / 10}`;
 
+export function targetShade(sets: number, days: number, target: number): Shade {
+  if (sets <= 0) return 0;
+  if (level(sets, days, target) === 'enough') return 3;
+  return (sets / days) * 7 >= target / 2 ? 2 : 1;
+}
+
 /** Sets per muscle against the weekly target: the drawing, then every muscle as text, gaps first. */
 export function Coverage({ sets, days, settings, library, planned, label }: {
   sets: MuscleSets; days: number; settings: UserSettings; library: Library; planned: Set<string>; label: string;
 }) {
   const target = settings.weeklySetTarget;
   const weekly = (m: MuscleId) => (sets[m] / days) * 7;
-  const shade = (m: MuscleId): Shade => {
-    if (sets[m] <= 0) return 0;
-    if (level(sets[m], days, target) === 'enough') return 3;
-    return weekly(m) >= target / 2 ? 2 : 1;
-  };
+  const shade = (m: MuscleId) => targetShade(sets[m], days, target);
   const group = (wanted: string) =>
     MUSCLE_IDS.filter((m) => level(sets[m], days, target) === wanted).sort((a, b) => sets[a] - sets[b]);
   const favorite = (id: string) => !!library.pref(id)?.favorite;

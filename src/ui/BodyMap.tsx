@@ -32,7 +32,7 @@ export const sharedNote = (shown: string) =>
  * so nothing depends on seeing the colors.
  */
 export function BodyMap({ shades, figure, label, legend }: {
-  shades: Shades; figure: 'male' | 'female'; label: string; legend: [shade: Shade, text: string][];
+  shades: Shades; figure: 'male' | 'female'; label: string; legend?: [shade: Shade, text: string][];
 }) {
   return (
     <figure className="body-map">
@@ -54,9 +54,11 @@ export function BodyMap({ shades, figure, label, legend }: {
           </div>
         ))}
       </div>
-      <figcaption className="legend small">
-        {legend.map(([shade, text]) => <span key={shade}><i className={`shade-${shade}`} />{text}</span>)}
-      </figcaption>
+      {legend && (
+        <figcaption className="legend small">
+          {legend.map(([shade, text]) => <span key={shade}><i className={`shade-${shade}`} />{text}</span>)}
+        </figcaption>
+      )}
     </figure>
   );
 }

@@ -116,6 +116,9 @@ input:not([type='checkbox']), select, textarea {
   background: var(--field); color: var(--text);
   border: 1px solid #6b7176; border-radius: var(--radius); font-size: 1rem;
 }
+/* iPhones give date fields a fixed width of their own, which can be wider than the space there is. */
+input[type='date'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; height: var(--tap); }
+input[type='date']::-webkit-date-and-time-value { min-height: 1.5em; text-align: left; }
 textarea { min-height: 110px; resize: vertical; }
 .check { display: flex; align-items: center; gap: 12px; min-height: var(--tap); }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
@@ -140,8 +143,19 @@ textarea { min-height: 110px; resize: vertical; }
 /* ---------- today ---------- */
 .next { display: grid; gap: 16px; padding: 20px 0 24px; border-block: 1px solid var(--line); }
 .next-name { font-size: clamp(2.5rem, 12vw, 4rem); line-height: 0.95; font-weight: 780; font-stretch: 120%; letter-spacing: -0.03em; overflow-wrap: anywhere; }
-.rotation { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.875rem; color: var(--muted); }
-.rotation [aria-current] { color: var(--accent); font-weight: 680; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
+.week li { display: grid; gap: 6px; justify-items: center; color: var(--muted); font-size: 0.8125rem; position: relative; }
+.week .day { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--raised); font-size: 1rem; }
+.week .trained .day { background: var(--accent); color: var(--on-accent); }
+.week [aria-current] { color: var(--text); font-weight: 680; }
+.week [aria-current] .day { outline: 2px solid var(--text); outline-offset: 1px; }
+.summary { display: flex; align-items: center; gap: 18px; text-decoration: none; }
+.summary .body-map { flex: none; width: 150px; }
+.summary .bodies { gap: 6px; }
+.summary .bodies .small { display: none; }
+/* Both shades the drawing uses below the target. */
+.shade-below { background: linear-gradient(135deg, var(--shade-1) 50%, var(--shade-2) 50%); }
+.swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; }
 
 /* ---------- routine editor ---------- */
 .line { display: grid; gap: 12px; padding: 14px 0; }
@@ -196,7 +210,7 @@ dialog {
 }
 dialog::backdrop { background: rgb(0 0 0 / 0.7); }
 .sheet { display: grid; gap: 18px; padding: 18px 18px calc(var(--safe-bottom) + 22px); }
-.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .steps { display: grid; gap: 12px; padding-left: 1.4em; }
 .steps li::marker { color: var(--accent); font-weight: 700; }
 .video { width: min(100%, 340px); aspect-ratio: 9 / 16; border: 0; border-radius: var(--radius); background: #000; }
@@ -262,12 +276,12 @@ dialog::backdrop { background: rgb(0 0 0 / 0.7); }
 .block { display: block; }
 .right { text-align: right; }
 
-.choice { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid #6b7176; border-radius: var(--radius); overflow: hidden; }
+.choice { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid #6b7176; border-radius: var(--radius); overflow: hidden; }
 .choice label { position: relative; display: grid; cursor: pointer; }
 .choice label + label { border-left: 1px solid var(--line); }
 .choice input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .choice span { min-height: 44px; display: grid; place-items: center; color: var(--muted); font-weight: 620; }
-.choice :checked + span { background: var(--text); color: var(--bg); }
+.choice .chosen span { background: var(--text); color: var(--bg); }
 .choice :focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
 
 /* ---------- progress ---------- */
@@ -295,5 +309,21 @@ table { width: 100%; border-collapse: collapse; }
 .calendar .trained { background: var(--accent); color: var(--on-accent); font-weight: 720; }
 .calendar td[aria-current] > span { outline: 2px solid var(--text); outline-offset: 1px; }
 
-@media (max-width: 899px) { .nav .wide-only { display: none; } }
+/*
+ * On a phone the app is a fixed frame: the content scrolls between the top and the bottom bar, and the
+ * page itself never does. A bar pinned to a scrolling page moves on iPhones when the page's length changes.
+ */
+@media (max-width: 899px) {
+  .nav .wide-only { display: none; }
+  .app { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .app > main { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior-y: contain; }
+  .app > .nav, .app > .resume { position: static; flex: none; }
+  .app .page { padding-bottom: 32px; }
+  .app > .banner { flex: none; padding-top: calc(env(safe-area-inset-top, 0px) + 10px); }
+  .app > .banner + main .page { padding-top: 20px; }
+  .app .workout { min-height: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
+  .app .workout > .dock { position: sticky; bottom: 0; margin: auto -18px 0; }
+}
+/* Installed on an iPhone, only 100vh covers the whole screen from the start. */
+@media (max-width: 899px) and (display-mode: standalone) { .app { height: 100vh; } }
 @media (min-width: 900px) { .phone-only { display: none; } }

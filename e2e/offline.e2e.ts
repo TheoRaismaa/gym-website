@@ -7,11 +7,22 @@ const invites = (process.env.E2E_INVITES ?? '').split(',');
 
 async function check(page: Page, name: string) {
   // Nothing may be wider than the screen, and no serious accessibility problem may be present.
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
+  const wide = await page.evaluate(() => [
+    ...[document.documentElement, ...document.querySelectorAll('main')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.tagName),
+    ...[...document.querySelectorAll('input:not([type=radio]), select, button')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => e.outerHTML.slice(0, 80)),
+  ]);
+  expect(wide, `${name} is wider than the screen`).toEqual([]);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => `${name}: ${v.id} ${v.nodes.map((n) => n.target).join(' | ')}`)).toEqual([]);
+  // On phones the content scrolls inside the app, so the screen is made tall enough to show all of it.
+  const size = page.viewportSize()!;
+  const hidden = await page.evaluate(() => {
+    const main = document.querySelector('.app > main');
+    return main ? main.scrollHeight - main.clientHeight : 0;
+  });
+  if (hidden > 0) await page.setViewportSize({ ...size, height: size.height + hidden });
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-${name}.png`, fullPage: true });
+  if (hidden > 0) await page.setViewportSize(size);
 }
 
 const dock = (page: Page) => page.getByRole('complementary', { name: 'Current set' });
@@ -37,8 +48,28 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await page.getByLabel(/^Password/).fill(password);
   await page.getByRole('button', { name: 'Create account' }).click();
 
+  await expect(page.getByText('0 workouts this week')).toBeVisible();
+  await check(page, '2a-today-new');
+  await page.getByRole('link', { name: 'Choose a plan' }).click();
+  await check(page, '2b-routines-new');
   await page.getByRole('button', { name: 'Add Upper / lower' }).click();
+
+  // The bottom bar stays exactly where it is on every tab.
+  const bar = page.getByRole('navigation', { name: 'Main' });
+  const places = new Set<string>();
+  for (const tab of ['Routines', 'Muscles', 'Progress', 'Exercises', 'Today']) {
+    await bar.getByRole('link', { name: tab }).click();
+    await expect(page.getByRole('heading', { name: tab, level: 1 })).toBeVisible();
+    places.add(JSON.stringify(await bar.boundingBox()));
+    await page.mouse.wheel(0, 400).catch(() => {}); // not supported on the iPhone
+    places.add(JSON.stringify(await bar.boundingBox()));
+  }
+  expect([...places]).toHaveLength(1);
+  const box = (await bar.boundingBox())!;
+  expect(box.y + box.height).toBe(page.viewportSize()!.height);
+
   await expect(page.getByRole('heading', { name: 'Upper 1' })).toBeVisible();
+  await expect(page.getByText('7 exercises, 23 sets')).toBeVisible();
   await expect(page.getByText('Synced', { exact: true })).toBeVisible();
   await check(page, '2-today');
   await page.goto('/#/exercises');
@@ -101,15 +132,20 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   // The muscle map works offline too. Two bench press sets: chest 2, triceps 1.
   await page.getByRole('navigation').getByRole('link', { name: 'Muscles' }).click();
   const choose = async (name: string) => {
-    await page.getByRole('radio', { name }).click();
-    await expect(page.getByRole('radio', { name })).toBeChecked(); // saved first, then shown
+    await page.getByRole('radio', { name, exact: true }).click();
+    await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+    // Exactly the chosen one is lit, as it is drawn, not only as it is stored.
+    const lit = () => page.getByRole('radio', { name, exact: true }).evaluate((input) =>
+      [...input.closest('fieldset')!.querySelectorAll('label')]
+        .filter((l) => getComputedStyle(l.querySelector('span')!).backgroundColor === 'rgb(241, 239, 233)').map((l) => l.textContent));
+    expect(await lit()).toEqual([name]);
   };
   const muscle = (p: Page, name: string) => p.getByRole('listitem').filter({ has: p.getByText(name, { exact: true }) });
   await expect(muscle(page, 'Chest')).toContainText('2 sets');
   await expect(muscle(page, 'Triceps')).toContainText('1 set');
   await expect(muscle(page, 'Quads')).toContainText('0 sets');
   await check(page, '7-muscles');
-  await choose('Woman');
+  for (const figure of ['Woman', 'Man', 'Woman']) await choose(figure);
   await check(page, '8-muscles-woman');
   await choose('Custom');
   await expect(muscle(page, 'Chest')).toContainText('2 sets');
@@ -117,6 +153,9 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(muscle(page, 'Chest')).toContainText(/About \d+%/);
   await check(page, '9-recovery');
   await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
+  await expect(page.getByText('1 workout this week')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Upper 1.* 2 sets, 8\d\d kg lifted/ })).toBeVisible();
+  await check(page, '9b-today');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await check(page, '10-settings');
 
@@ -156,6 +195,8 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(page.getByRole('slider', { name: 'Bench press, best set per workout' })).toHaveAttribute('aria-valuetext', /^79.2 kg/);
   await check(page, '15-charts');
   await choose('Body');
+  const [number, date] = [await page.getByLabel('Body weight (kg)').boundingBox(), await page.getByLabel('Date').boundingBox()];
+  expect([date!.y, date!.height]).toEqual([number!.y, number!.height]);
   const day = (back: number) => page.evaluate((b) => {
     const d = new Date();
     d.setDate(d.getDate() - b);
@@ -187,7 +228,7 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await computer.getByLabel(/^Password/).fill(password);
   await computer.getByRole('button', { name: 'Log in' }).click();
   await expect(computer.getByRole('heading', { name: 'Lower 1' })).toBeVisible();
-  await expect(computer.getByRole('listitem').filter({ hasText: 'Upper 1' })).toHaveCount(1);
+  await expect(computer.getByRole('main').getByRole('link', { name: /^Upper 1/ })).toHaveCount(1);
 
   // Last time's numbers are there, set by set.
   await computer.getByRole('button', { name: 'Start an empty workout' }).click();

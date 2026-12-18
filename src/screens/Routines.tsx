@@ -2,10 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useDb } from '../app/session';
-import { duplicateRoutine, move } from '../data/actions';
+import { addStarterPlan, duplicateRoutine, move } from '../data/actions';
 import { newId, patch, remove, save } from '../data/db';
 import { live, useLibrary, useRoutines, useSettings } from '../data/queries';
 import { byPosition } from '../domain/rotation';
+import { STARTER_PLANS } from '../domain/starters';
 import type { RoutineExerciseRow } from '../domain/types';
 import { plannedSetsPerMuscle } from '../domain/volume';
 import { Coverage, RoutineMuscles } from '../ui/Coverage';
@@ -13,7 +14,6 @@ import { ExercisePicker, muscleNames } from '../ui/ExerciseList';
 import { Icon } from '../ui/Icon';
 import { NumberInput } from '../ui/NumberInput';
 import { Confirm, Sheet } from '../ui/Sheet';
-import { StarterPicker } from './Today';
 
 export function Routines() {
   const db = useDb();
@@ -76,6 +76,31 @@ export function Routines() {
       )}
       {starters && <Sheet title="Starter rotations" onClose={() => setStarters(false)}><StarterPicker /></Sheet>}
     </div>
+  );
+}
+
+function StarterPicker() {
+  const db = useDb();
+  const [favorites, setFavorites] = useState(true);
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="stack">
+      <h2>Choose a starting rotation</h2>
+      <p className="muted">The app suggests the next workout in order, whichever day you train. You can edit everything later.</p>
+      <label className="check"><input type="checkbox" checked={favorites} onChange={(e) => setFavorites(e.target.checked)} />Mark the 16 core exercises as favorites</label>
+      <ul className="list">
+        {STARTER_PLANS.map((plan) => (
+          <li key={plan.id} className="list-link">
+            <span className="grow"><strong>{plan.name}</strong><span className="small muted">{plan.days} · {plan.routines.map((r) => r.name).join(', ')}</span></span>
+            <button className="btn" disabled={busy} aria-label={`Add ${plan.name}`} onClick={async () => {
+              setBusy(true);
+              await addStarterPlan(db, plan, favorites);
+              setBusy(false);
+            }}>Add</button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
