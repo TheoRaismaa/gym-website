@@ -109,11 +109,37 @@ describe.skipIf(!url || !key || !invites)('privacy and sync against a real datab
     expect(data).toEqual([{ reps: 9 }]);
   });
 
+  it('stores nothing when the login belongs to someone else by now', async () => {
+    const db = new GymDb(`${aliceId}-frozen-tab`);
+    await bob.from('routines').insert({ id: 'bobs', name: 'Bob', updated_at: now() });
+    await syncOnce(db, supabaseRemote(bob, aliceId));
+    expect(await db.rows('routines').count()).toBe(0);
+    await syncOnce(db, supabaseRemote(alice, aliceId));
+    expect((await db.rows('routines').toArray()).map((r) => r.id)).toEqual(['r']);
+    await bob.from('routines').update({ deleted: true, updated_at: now() }).eq('id', 'bobs');
+  });
+
+  it('lets a finished workout win over a discard, in either order', async () => {
+    const workout = { id: 'both', name: 'Both', started_at: now() };
+    const early = new Date(Date.now() - 60_000).toISOString();
+    const send = (row: object) => alice.from('workouts').upsert({ ...workout, finished_at: null, deleted: false, ...row }, { onConflict: 'user_id,id' });
+    const stored = async () => (await alice.from('workouts').select('deleted, finished_at').eq('id', 'both').single()).data!;
+    await send({ updated_at: early });
+    await send({ deleted: true, updated_at: now() });
+    expect((await stored()).deleted).toBe(true);
+    await send({ finished_at: early, updated_at: early });
+    expect(await stored()).toMatchObject({ deleted: false, finished_at: expect.any(String) });
+    await send({ deleted: true, updated_at: now() });
+    expect((await stored()).deleted).toBe(false);
+    await send({ deleted: true, finished_at: early, updated_at: now() });
+    expect((await stored()).deleted).toBe(true);
+  });
+
   it('keeps a row the database refuses, without blocking the rest', async () => {
     const db = new GymDb(`${bobId}-phone`);
     await save(db, 'routines', { id: 'bad', name: 'x'.repeat(500), notes: '', position: 1, in_rotation: true });
     await save(db, 'routines', { id: 'good', name: 'Good', notes: '', position: 2, in_rotation: true });
     expect(await syncOnce(db, supabaseRemote(bob, bobId))).toMatchObject({ pushed: 1, rejected: 1 });
-    expect((await bob.from('routines').select('id')).data).toEqual([{ id: 'good' }]);
+    expect((await bob.from('routines').select('id').eq('deleted', false)).data).toEqual([{ id: 'good' }]);
   });
 });

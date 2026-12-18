@@ -1,10 +1,14 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { changeSet, finishWorkout, lastSession, savePref, saveSettings } from '../src/data/actions';
 import { GymDb, patch, remove, save } from '../src/data/db';
-import type { SyncedRow, TableName } from '../src/domain/types';
-import { RejectedError, syncOnce, type Remote } from '../src/sync/engine';
+import type { SyncedRow, TableName, WorkoutRow } from '../src/domain/types';
+import { hasData, RejectedError, syncOnce, type Remote } from '../src/sync/engine';
 
-/** Follows the same rules as the sync_row trigger in the migration. */
+const isDiscard = (row: SyncedRow) => row.deleted && !(row as WorkoutRow).finished_at;
+const isFinished = (row: SyncedRow) => !row.deleted && !!(row as WorkoutRow).finished_at;
+
+/** Follows the same rules as the sync_row trigger in the migrations. */
 class FakeServer implements Remote {
   tables = new Map<TableName, Map<string, SyncedRow>>();
   seq = 0;
@@ -26,7 +30,11 @@ class FakeServer implements Remote {
     this.tables.set(table, stored);
     for (const row of rows) {
       const old = stored.get(row.id);
-      const winner = old && Date.parse(row.updated_at) < Date.parse(old.updated_at) ? old : row;
+      let winner = old && Date.parse(row.updated_at) < Date.parse(old.updated_at) ? old : row;
+      if (old && table === 'workouts') {
+        if (isDiscard(old) && isFinished(row)) winner = { ...row, updated_at: new Date().toISOString() };
+        if (isFinished(old) && isDiscard(row)) winner = old;
+      }
       stored.set(row.id, { ...winner, seq: ++this.seq });
     }
     if (this.loseNextReply) {
@@ -126,6 +134,114 @@ describe('offline sync', () => {
     await syncOnce(phone, server);
     await syncOnce(computer, server);
     expect((await computer.rows('routines').get('r1'))?.deleted).toBe(true);
+  });
+
+  describe('a workout open on two devices', () => {
+    const at = (time: string) => vi.setSystemTime(`2026-01-01T${time}:00Z`);
+    const open = (db: GymDb) => db.rows('workouts').get('w1') as Promise<WorkoutRow>;
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T10:00:00Z') });
+      await save(phone, 'workouts', { id: 'w1', routine_id: null, name: 'Push', notes: '', started_at: '2026-01-01T10:00:00Z', finished_at: null });
+      await save(phone, 'workout_exercises', { id: 'we1', workout_id: 'w1', exercise_id: 'bench-press', position: 1, rep_min: 8, rep_max: 12 });
+      for (const id of ['s1', 's2']) await save(phone, 'sets', { ...set(id, 8), completed_at: null });
+      await syncOnce(phone, server);
+      await syncOnce(computer, server);
+      // From here the phone is offline, and completes both sets.
+      at('10:30');
+      for (const id of ['s1', 's2']) await patch(phone, 'sets', id, { completed_at: new Date().toISOString() });
+    });
+    const settle = async () => {
+      for (const db of [computer, phone, computer, phone, computer]) await syncOnce(db, server);
+    };
+    const expectBothComplete = async (finished: boolean) => {
+      for (const db of [phone, computer]) {
+        expect(await db.rows('sets').filter((s) => !s.deleted && !!s.completed_at).count()).toBe(2);
+        expect(await open(db)).toMatchObject({ deleted: false, finished_at: finished ? expect.any(String) : null });
+      }
+    };
+
+    it('keeps sets done offline when the other device finishes it', async () => {
+      at('11:00');
+      await finishWorkout(phone, await open(phone));
+      at('11:30');
+      await finishWorkout(computer, await open(computer));
+      await settle();
+      await expectBothComplete(true);
+    });
+    it('keeps it when the other device discards it after it was finished', async () => {
+      at('11:00');
+      await finishWorkout(phone, await open(phone));
+      at('11:30');
+      await remove(computer, 'workouts', 'w1');
+      await settle();
+      await expectBothComplete(true);
+    });
+    it('keeps it when the discard reaches the server last', async () => {
+      at('11:00');
+      await finishWorkout(phone, await open(phone));
+      at('11:30');
+      await remove(computer, 'workouts', 'w1');
+      await syncOnce(phone, server);
+      await settle();
+      await expectBothComplete(true);
+    });
+    it('brings it back, still open, when the other device discards it halfway', async () => {
+      at('11:30');
+      await remove(computer, 'workouts', 'w1');
+      await settle();
+      await expectBothComplete(false);
+    });
+    it('still deletes a finished workout from the history', async () => {
+      at('11:00');
+      await finishWorkout(phone, await open(phone));
+      await settle();
+      at('12:00');
+      await remove(phone, 'workouts', 'w1');
+      await settle();
+      expect((await open(computer)).deleted).toBe(true);
+      expect((await open(phone)).deleted).toBe(true);
+    });
+    it('remembers how many sets were planned', async () => {
+      await patch(phone, 'sets', 's2', { completed_at: null });
+      await finishWorkout(phone, await open(phone));
+      expect(await lastSession(phone, 'bench-press')).toMatchObject({ sets: [{ id: 's1' }], planned: 2 });
+    });
+  });
+
+  it('knows when the account has arrived on a device, also if the first sync is cut off', async () => {
+    expect(await hasData(phone)).toBe(false);
+    server.online = false;
+    await expect(syncOnce(phone, server)).rejects.toThrow('offline');
+    expect(await hasData(phone)).toBe(false);
+    server.online = true;
+    const pull = server.pull.bind(server);
+    await server.push('settings', [{ id: 'main', data: {}, updated_at: new Date().toISOString(), deleted: false } as SyncedRow]);
+    server.pull = async (table, after, limit) => {
+      if (table === 'sets') throw new Error('cut off');
+      return pull(table, after, limit);
+    };
+    await expect(syncOnce(phone, server)).rejects.toThrow('cut off');
+    expect(await hasData(phone)).toBe(false);
+    server.pull = pull;
+    await syncOnce(phone, server);
+    expect(await hasData(phone)).toBe(true);
+    // A device that was in use before this was recorded, opened offline after the update.
+    await phone.meta.delete('first-pull');
+    expect(await hasData(phone)).toBe(true);
+  });
+
+  it('counts every quick tap, and carries the weight to the sets after it', async () => {
+    await save(phone, 'sets', { ...set('s1', 8), completed_at: null });
+    await save(phone, 'sets', { ...set('s2', 8), position: 1, completed_at: null });
+    await Promise.all([1, 2, 3].map(() => changeSet(phone, 's1', (s) => ({ weight_kg: s.weight_kg! + 2.5 }))));
+    expect((await phone.rows('sets').toArray()).map((s) => s.weight_kg)).toEqual([67.5, 67.5]);
+  });
+
+  it('keeps two settings changed at the same moment', async () => {
+    await Promise.all([saveSettings(phone, { weeklySetTarget: 14 }), saveSettings(phone, { bodyFigure: 'female' })]);
+    expect((await phone.rows('settings').get('main'))?.data).toEqual({ weeklySetTarget: 14, bodyFigure: 'female' });
+    await Promise.all([savePref(phone, 'bench-press', { rest_seconds: 90 }), savePref(phone, 'bench-press', { favorite: true })]);
+    expect(await phone.rows('exercise_prefs').get('bench-press')).toMatchObject({ rest_seconds: 90, favorite: true });
   });
 
   it('does not let one refused row block the others, and keeps it queued', async () => {

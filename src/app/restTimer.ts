@@ -80,16 +80,23 @@ export function useRest() {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!current || current.pausedLeft !== null) return;
+    const id = setInterval(() => tick((n) => n + 1), 250);
+    return () => clearInterval(id);
+  }, [current]);
+  return current && { ...current, left: Math.max(0, Math.ceil(leftMs(current) / 1000)), paused: current.pausedLeft !== null };
+}
+
+/** Signals the end of a rest. Used once, around all screens, so it also works while reading instructions. */
+export function useRestAlarm() {
+  useEffect(() => {
     const id = setInterval(() => {
       if (rest && rest.pausedLeft === null && leftMs(rest) <= 0) {
         beep();
         stopRest();
       }
-      tick((n) => n + 1);
     }, 250);
     return () => clearInterval(id);
-  }, [current]);
-  return current && { ...current, left: Math.max(0, Math.ceil(leftMs(current) / 1000)), paused: current.pausedLeft !== null };
+  }, []);
 }
 
 export const clock = (seconds: number) =>

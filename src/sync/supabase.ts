@@ -23,6 +23,9 @@ export function supabaseRemote(client: SupabaseClient, userId: string): Remote {
       const { data, error, status } = await client
         .from(table)
         .select('*')
+        // The database already limits this to whoever is logged in. If another tab has switched
+        // account meanwhile, this makes sure their rows can't end up in this account's storage.
+        .eq('user_id', userId)
         .gt('seq', after)
         .order('seq')
         .limit(limit);

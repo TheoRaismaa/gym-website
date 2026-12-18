@@ -16,6 +16,9 @@ export interface MetaEntry {
   value: unknown;
 }
 
+/** Key in `meta`: whether the account's data has arrived on this device. */
+export const FIRST_PULL = 'first-pull';
+
 export const outboxKey = (table: TableName, id: string) => `${table}:${id}`;
 
 /** Each account gets its own database, so people sharing a device never see each other's data. */

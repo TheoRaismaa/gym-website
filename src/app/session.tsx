@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { GymDb } from '../data/db';
+import { stopRest } from './restTimer';
 import { SyncManager, type SyncState } from '../sync/manager';
 import { AUTH_KEY, supabase, supabaseRemote } from '../sync/supabase';
 
@@ -14,7 +15,8 @@ interface Session {
   sync: SyncManager | null;
   /** false when the server has ended the login. Local data stays usable; only syncing stops. */
   signedIn: boolean;
-  signOut: () => Promise<void>;
+  /** Unsent changes keep the data on this device, unless `erase` is set. */
+  signOut: (erase?: boolean) => Promise<void>;
 }
 
 /**
@@ -64,11 +66,20 @@ export function SessionProvider({ login, children }: { login: ReactNode; childre
       // Offline there is no valid session, but the stored login is still there.
       setSignedIn(session !== null || localStorage.getItem(AUTH_KEY) !== null);
     });
-    return () => data.subscription.unsubscribe();
+    // Logging out in one tab closes the account in the others too.
+    const storage = (event: StorageEvent) => {
+      if (event.key === USER_KEY && event.newValue === null) setUser(null);
+    };
+    window.addEventListener('storage', storage);
+    return () => {
+      data.subscription.unsubscribe();
+      window.removeEventListener('storage', storage);
+    };
   }, []);
 
   const db = useMemo(() => (user ? new GymDb(user.id) : null), [user?.id]);
   const [sync, setSync] = useState<SyncManager | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!db || !supabase || !signedIn) return;
@@ -83,18 +94,25 @@ export function SessionProvider({ login, children }: { login: ReactNode; childre
     };
   }, [db, signedIn]);
 
+  if (leaving) return <div className="page"><p role="status">Logging out…</p></div>;
   if (!user || !db) return <>{login}</>;
 
-  const signOut = async () => {
-    const pending = await db.outbox.count();
+  const signOut = async (erase = false) => {
+    // Nothing can be logged from here on, so nothing can be missed by the count below.
+    setLeaving(true);
+    stopRest();
     sync?.stop();
     await supabase?.auth.signOut({ scope: 'local' }).catch(() => {});
     localStorage.removeItem(AUTH_KEY);
     localStorage.removeItem(USER_KEY);
-    // Unsent changes stay on this device and sync after the next login.
-    if (pending === 0) await db.delete();
-    setSignedIn(false);
-    setUser(null);
+    try {
+      // Unsent changes stay on this device and sync after the next login.
+      if (erase || (await db.outbox.count()) === 0) await db.delete();
+    } finally {
+      setSignedIn(false);
+      setUser(null);
+      setLeaving(false);
+    }
   };
 
   return <Context.Provider value={{ user, db, sync, signedIn, signOut }}>{children}</Context.Provider>;

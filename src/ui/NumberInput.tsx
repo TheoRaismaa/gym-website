@@ -15,6 +15,8 @@ export function NumberInput({ value, onValue, min = 0, max = 9999, decimal = fal
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max'>) {
   const [text, setText] = useState(value?.toString() ?? '');
   const typing = useRef(false);
+  /** Values this field reported that haven't come back as `value` yet. */
+  const sent = useRef<(number | null)[]>([]);
 
   const parse = (raw: string) => {
     const clean = raw.trim().replace(',', '.');
@@ -24,13 +26,22 @@ export function NumberInput({ value, onValue, min = 0, max = 9999, decimal = fal
   };
   const commit = (raw: string) => {
     const next = parse(raw);
-    if (next !== undefined && next !== value) onValue(next);
+    if (next !== undefined && next !== (sent.current.length ? sent.current.at(-1) : value)) {
+      sent.current.push(next);
+      onValue(next);
+    }
     return next;
   };
 
   useEffect(() => {
-    // Follow changes from outside, but leave the user's own typing alone.
-    if (!typing.current || parse(text) !== value) setText(value?.toString() ?? '');
+    // Saving takes a moment, so an older value of our own may arrive after more was typed. Ignore it.
+    const own = sent.current.lastIndexOf(value);
+    sent.current = own < 0 ? [] : sent.current.slice(own + 1);
+    if (own >= 0 && typing.current) return;
+    // A cleared field that is stored as 0 stays empty while typing.
+    if (typing.current && text.trim() === '' && !value) return;
+    // Everything else comes from outside, such as the + and − buttons.
+    setText(value?.toString() ?? '');
   }, [value]);
 
   return (

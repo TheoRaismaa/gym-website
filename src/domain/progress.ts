@@ -51,10 +51,13 @@ export function volumePerWeek(trained: TrainedSet[], measure: 'sets' | 'kg', now
     const kg = set.load_type === 'assisted' ? 0 : (set.weight_kg ?? 0) * (set.reps ?? 0);
     totals.set(week, (totals.get(week) ?? 0) + (measure === 'sets' ? 1 : kg));
   }
-  const first = [...totals.keys()].sort()[0];
+  const weeks = [...totals.keys()].sort();
+  const first = weeks[0];
+  // A set can lie ahead if the device's clock was wrong.
+  const end = [mondayOf(dayOf(now)), weeks.at(-1)!].sort()[1];
   const start = from && mondayOf(from) > first ? mondayOf(from) : first;
   const result: Point[] = [];
-  for (let week = start; week <= mondayOf(dayOf(now)); week = addDays(week, 7)) {
+  for (let week = start; week <= end; week = addDays(week, 7)) {
     result.push({ day: week, value: Math.round((totals.get(week) ?? 0) * 10) / 10 });
   }
   return result;

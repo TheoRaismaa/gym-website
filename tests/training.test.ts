@@ -15,7 +15,7 @@ const at = (time: number) => ({ completed_at: new Date(time).toISOString() });
 const exercise = (id: string) => CATALOG.find((e) => e.id === id)!;
 
 describe('weight suggestions', () => {
-  const target: Target = { sets: 3, repMin: 8, repMax: 12, step: 2.5, loadType: 'external', tracking: 'reps' };
+  const target: Target = { sets: 3, required: 3, repMin: 8, repMax: 12, step: 2.5, loadType: 'external', tracking: 'reps' };
 
   it('adds weight and returns to the lowest reps when every set reached the top', () => {
     const result = suggest([set(60, 12), set(60, 12), set(60, 13)], target)!;
@@ -33,24 +33,28 @@ describe('weight suggestions', () => {
     expect(result.kind).toBe('repeat');
     expect(result.reason).toContain('2 of 3 sets');
   });
+  it('judges last time by its own plan, not by how many sets are listed today', () => {
+    expect(suggest([set(60, 12), set(60, 12), set(60, 12)], { ...target, sets: 4 })).toMatchObject({ kind: 'increase', sets: Array(4).fill({ weight: 62.5, amount: 8 }) });
+    expect(suggest([set(60, 12), set(60, 12)], { ...target, sets: 2 })!.kind).toBe('repeat');
+  });
   it('raises each set from its own weight', () =>
     expect(suggest([set(80, 12), set(70, 12), set(60, 12)], target)!.sets.map((s) => s.weight)).toEqual([82.5, 72.5, 62.5]));
   it('avoids rounding noise', () =>
-    expect(suggest([set(10.1, 12)], { ...target, sets: 1, step: 0.2 })!.sets[0].weight).toBe(10.3));
+    expect(suggest([set(10.1, 12)], { ...target, sets: 1, required: 1, step: 0.2 })!.sets[0].weight).toBe(10.3));
   it('has nothing to suggest the first time', () => expect(suggest([], target)).toBeNull());
   it('adds reps, never weight, to bodyweight exercises', () => {
-    const result = suggest([set(null, 12, { load_type: 'bodyweight' })], { ...target, sets: 1, loadType: 'bodyweight' })!;
+    const result = suggest([set(null, 12, { load_type: 'bodyweight' })], { ...target, sets: 1, required: 1, loadType: 'bodyweight' })!;
     expect(result).toMatchObject({ kind: 'repeat', sets: [{ weight: null, amount: 13 }] });
   });
   it('lowers assistance, but not below zero', () => {
-    const assisted = { ...target, sets: 1, step: 5, loadType: 'assisted' as const };
+    const assisted = { ...target, sets: 1, required: 1, step: 5, loadType: 'assisted' as const };
     expect(suggest([set(20, 12, { load_type: 'assisted' })], assisted)!.sets[0].weight).toBe(15);
     expect(suggest([set(2, 12, { load_type: 'assisted' })], assisted)!.sets[0].weight).toBe(0);
     expect(suggest([set(0, 12, { load_type: 'assisted' })], assisted)!.kind).toBe('repeat');
   });
   it('adds seconds to timed holds', () => {
     const hold = set(null, null, { load_type: 'bodyweight', duration_seconds: 40 });
-    expect(suggest([hold], { ...target, sets: 1, repMin: 30, repMax: 60, loadType: 'bodyweight', tracking: 'time' })!.sets[0].amount).toBe(45);
+    expect(suggest([hold], { ...target, sets: 1, required: 1, repMin: 30, repMax: 60, loadType: 'bodyweight', tracking: 'time' })!.sets[0].amount).toBe(45);
   });
 });
 

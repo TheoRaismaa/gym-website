@@ -125,7 +125,7 @@ function ExerciseForm({ exercise, onClose }: { exercise?: Exercise; onClose: () 
         <MuscleChoice legend="Main muscles" chosen={primary} onChange={setPrimary} />
         <MuscleChoice legend="Also works" chosen={secondary} onChange={setSecondary} />
         <label className="field">Instructions, one step per line
-          <textarea name="instructions" defaultValue={exercise?.instructions.join('\n')} />
+          <textarea name="instructions" maxLength={8000} defaultValue={exercise?.instructions.join('\n')} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn primary">Save exercise</button>
@@ -207,11 +207,11 @@ export function ExerciseDetail() {
         <h2>When logging</h2>
         <div className="filters">
           <label className="field">Rest after a set (seconds)
-            <NumberInput value={pref?.rest_seconds ?? settings.defaultRestSeconds} max={3600}
+            <NumberInput value={pref?.rest_seconds ?? settings.defaultRestSeconds} max={3600} commitOnBlur
               onValue={(v) => void savePref(db, id, { rest_seconds: v })} />
           </label>
           <label className="field">Weight step (kg)
-            <NumberInput decimal min={0.25} max={100} value={weightStep(exercise, pref)}
+            <NumberInput decimal min={0.25} max={100} value={weightStep(exercise, pref)} commitOnBlur
               onValue={(v) => void savePref(db, id, { weight_step: v })} />
           </label>
         </div>

@@ -12,6 +12,7 @@ playwright-report/
 # Personal data never belongs in this repository
 exports/
 backups/
+ironlog-*
 *.dump
 *.backup
 

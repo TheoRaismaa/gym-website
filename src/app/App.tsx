@@ -2,7 +2,7 @@ import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useEffect, type ReactNode } from 'react';
 import { APP_NAME } from '../config';
-import { useActiveWorkout } from '../data/queries';
+import { useActiveWorkout, useHasData } from '../data/queries';
 import { ExerciseDetail, Exercises } from '../screens/Exercises';
 import { Login } from '../screens/Login';
 import { Muscles } from '../screens/Muscles';
@@ -14,7 +14,9 @@ import { Workout } from '../screens/Workout';
 import { WorkoutDetail } from '../screens/WorkoutDetail';
 import { Icon } from '../ui/Icon';
 import { CrashScreen } from './CrashScreen';
-import { SessionProvider } from './session';
+import { SyncBadge } from '../ui/SyncBadge';
+import { useRestAlarm } from './restTimer';
+import { SessionProvider, useSession } from './session';
 
 export function App() {
   // Registered before login, so the app is stored for offline use and can update from the login page too.
@@ -37,7 +39,21 @@ function Shell({ banner }: { banner: ReactNode }) {
   const { pathname } = useLocation();
   // Braces matter: newer browsers return a promise here, and React would call it as a cleanup function.
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useRestAlarm();
+  const { signOut } = useSession();
+  const ready = useHasData();
   const logging = pathname === '/workout' && active;
+
+  if (!ready) {
+    return ready === undefined ? null : (
+      <div className="page">
+        <h1>Getting your data…</h1>
+        <p className="muted">This happens once after you log in, and needs a connection.</p>
+        <SyncBadge />
+        <button className="btn start" onClick={() => void signOut()}>Log out</button>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

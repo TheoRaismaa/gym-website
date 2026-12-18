@@ -1,4 +1,4 @@
-import { outboxKey, type GymDb, type OutboxEntry } from '../data/db';
+import { FIRST_PULL, outboxKey, patch, type GymDb, type OutboxEntry } from '../data/db';
 import { TABLES, type SyncedRow, type TableName } from '../domain/types';
 
 /** The server as the engine sees it. Tests replace it with an in-memory one. */
@@ -28,9 +28,36 @@ const PULL_SIZE = 500;
  */
 export async function syncOnce(db: GymDb, remote: Remote): Promise<SyncResult> {
   const result: SyncResult = { pushed: 0, pulled: 0, rejected: 0 };
+  if (!(await hasData(db))) await db.meta.put({ key: FIRST_PULL, value: 'started' });
   for (const table of TABLES) await pushTable(db, remote, table, result);
   for (const table of TABLES) result.pulled += await pullTable(db, remote, table);
+  await restoreWorkouts(db);
+  await db.meta.put({ key: FIRST_PULL, value: 'done' });
   return result;
+}
+
+/**
+ * False on a device that hasn't received the account's data yet. Until then the app must not
+ * offer starter plans or settings: they would replace the real ones, because the newest edit wins.
+ */
+export async function hasData(db: GymDb): Promise<boolean> {
+  const state = (await db.meta.get(FIRST_PULL))?.value;
+  if (state) return state === 'done';
+  // Devices from before this was recorded.
+  return (await db.meta.count()) > 0 || (await db.outbox.count()) > 0;
+}
+
+/**
+ * A workout can only be discarded while it has no completed sets. If it has some after all, they
+ * were logged on a device that was offline at the time, so the workout comes back.
+ */
+async function restoreWorkouts(db: GymDb) {
+  const discarded = await db.rows('workouts').filter((w) => w.deleted && !w.finished_at).toArray();
+  for (const workout of discarded) {
+    const entries = await db.rows('workout_exercises').where('workout_id').equals(workout.id).filter((e) => !e.deleted).primaryKeys();
+    const done = await db.rows('sets').where('workout_exercise_id').anyOf(entries).filter((s) => !s.deleted && !!s.completed_at).count();
+    if (done) await patch(db, 'workouts', workout.id, { deleted: false });
+  }
 }
 
 async function pushTable(db: GymDb, remote: Remote, table: TableName, result: SyncResult) {

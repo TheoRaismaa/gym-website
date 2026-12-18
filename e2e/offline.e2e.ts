@@ -65,8 +65,18 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await page.getByRole('button', { name: 'Start Upper 1' }).click();
 
   const weight = page.getByLabel('Weight in kg');
-  await weight.fill('62,5');
-  await page.getByRole('button', { name: 'Complete set' }).click();
+  // Quick taps on + all count, and a double tap completes one set only.
+  await weight.fill('55');
+  await page.getByRole('button', { name: 'More: Weight (kg)' }).click({ clickCount: 3, delay: 5 });
+  await expect(weight).toHaveValue('62.5');
+  await weight.fill('');
+  await weight.pressSequentially('62,5');
+  await expect(weight).toHaveValue('62,5');
+  await page.getByRole('button', { name: 'Complete set' }).dblclick({ delay: 5 });
+  await expect(page.getByText('1 of 23 sets done')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Complete set' })).toBeFocused({ timeout: 3000 }).catch((error) => {
+    if (project !== 'iphone-webkit') throw error; // Safari doesn't focus buttons that are tapped
+  });
   await expect(page.getByRole('group', { name: 'Rest timer' })).toBeVisible();
   await expect(weight).toHaveValue('62.5'); // carried over to set 2
   await page.getByRole('button', { name: 'More: Reps' }).click();
@@ -109,6 +119,25 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await check(page, '10-settings');
+
+  // Clearing a number to type a new one isn't disturbed by the default coming back.
+  await page.goto('/#/exercises/bench-press');
+  const restField = page.getByLabel('Rest after a set (seconds)');
+  await restField.fill('90');
+  await restField.blur();
+  await restField.fill('');
+  await restField.pressSequentially('60');
+  await restField.blur();
+  await expect(restField).toHaveValue('60');
+  await page.reload();
+  await expect(restField).toHaveValue('60');
+
+  // Logging out with unsent changes says so. Cancelled here.
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page.getByRole('button', { name: 'Log out and erase this device' })).toBeVisible();
+  await check(page, '10b-logout');
+  await page.getByRole('button', { name: 'Cancel' }).click();
 
   // Progress, still offline: streak, calendar, the workout itself, charts and body weight.
   await page.getByRole('navigation').getByRole('link', { name: 'Progress' }).click();
@@ -203,5 +232,16 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   const csv = await download('Sets (CSV)');
   expect(csv.text).toContain(',Upper 1,Bench press,2,working,external,62.5,8,');
   expect((await download('Measurements (CSV)')).text).toContain(',Body weight,81.4,kg');
+
+  // Logging out with everything synced removes the data from the device, and from other tabs.
+  const tab = await other.newPage();
+  await tab.goto('/');
+  await expect(tab.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(computer.getByText('Synced', { exact: true })).toBeVisible();
+  await computer.getByRole('button', { name: 'Log out' }).click();
+  await computer.getByRole('dialog').getByRole('button', { name: 'Log out' }).click();
+  await expect(computer.getByRole('button', { name: 'Log in' })).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Log in' })).toBeVisible();
+  expect((await computer.evaluate(() => indexedDB.databases())).filter((d) => d.name?.startsWith('gym-'))).toEqual([]);
   await other.close();
 });

@@ -183,11 +183,15 @@ export function RoutineEdit() {
       {picking && (
         <ExercisePicker title={picking === 'new' ? 'Add exercise' : 'Swap exercise'} library={library} onClose={() => setPicking(null)}
           onPick={(exercise) => {
-            if (picking !== 'new') return edit(picking, { exercise_id: exercise.id, suggested: false });
             const timed = exercise.tracking === 'time';
+            const range = timed ? { rep_min: 30, rep_max: 60 } : { rep_min: 8, rep_max: 12 };
+            if (picking !== 'new') {
+              const sameKind = library.get(picking.exercise_id).tracking === exercise.tracking;
+              return edit(picking, { exercise_id: exercise.id, suggested: false, ...(!sameKind && range) });
+            }
             void save(db, 'routine_exercises', {
               id: newId(), routine_id: id, exercise_id: exercise.id, position: (lines.at(-1)?.position ?? 0) + 1,
-              target_sets: 3, rep_min: timed ? 30 : 8, rep_max: timed ? 60 : 12, suggested: false,
+              target_sets: 3, ...range, suggested: false,
             });
           }} />
       )}

@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { adjustRest, clock, startRest, stopRest, togglePause, useRest } from '../app/restTimer';
 import { useDb } from '../app/session';
-import { addSet, addToWorkout, applySuggestion, changeSet, exerciseHistory, finishWorkout, lastSets, move, savePref } from '../data/actions';
+import { addSet, addToWorkout, applySuggestion, changeSet, exerciseHistory, finishWorkout, lastSession, move, savePref, type SetValues } from '../data/actions';
 import { patch, remove } from '../data/db';
 import { live, useActiveWorkout, useLibrary, useSettings, weightStep } from '../data/queries';
 import { suggest, type Suggestion } from '../domain/progression';
@@ -20,6 +20,8 @@ interface Entry {
   exercise: Exercise;
   sets: SetRow[];
   last: SetRow[];
+  /** Sets that had to be done last time before adding weight. */
+  required: number;
   records: Map<string, RecordKind[]>;
 }
 
@@ -63,23 +65,41 @@ export function Workout() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [menu, setMenu] = useState<Entry | null>(null);
   const [dialog, setDialog] = useState<'add' | 'finish' | 'discard' | null>(null);
+  const lastCompletion = useRef(0);
   useWakeLock();
 
-  const entries = useLiveQuery(async (): Promise<Entry[] | undefined> => {
-    if (!workout || !library) return undefined;
+  const today = useLiveQuery(async () => {
+    if (!workout) return undefined;
     const rows = live(await db.rows('workout_exercises').where('workout_id').equals(workout.id).toArray()).sort(byPosition);
-    return Promise.all(rows.map(async (row) => {
-      const history = await exerciseHistory(db, row.exercise_id);
+    return Promise.all(rows.map(async (row) => (
+      { row, sets: live(await db.rows('sets').where('workout_exercise_id').equals(row.id).toArray()).sort(byPosition) })));
+  }, [db, workout?.id]);
+
+  // Earlier workouts are read separately, so years of history aren't read again after every tap.
+  const exerciseIds = today && [...new Set(today.map(({ row }) => row.exercise_id))].sort().join(' ');
+  const earlier = useLiveQuery(async () => {
+    if (!workout || exerciseIds === undefined) return undefined;
+    const lines = workout.routine_id ? live(await db.rows('routine_exercises').where('routine_id').equals(workout.routine_id).toArray()) : [];
+    return new Map(await Promise.all(exerciseIds.split(' ').filter(Boolean).map(async (id) => {
+      const last = await lastSession(db, id, workout.id);
+      const required = lines.find((line) => line.exercise_id === id)?.target_sets ?? last.planned;
+      return [id, { history: await exerciseHistory(db, id, workout.id), last: last.sets, required }] as const;
+    })));
+  }, [db, workout?.id, workout?.routine_id, exerciseIds]);
+
+  const entries = useMemo((): Entry[] | undefined => {
+    if (!today || !earlier || !library) return undefined;
+    return today.map(({ row, sets }) => {
+      const { history, last, required } = earlier.get(row.exercise_id) ?? { history: [], last: [], required: 0 };
       const workoutOf = new Map(history.map((h) => [h.set.id, h.workoutId]));
+      const now = today.filter((t) => t.row.exercise_id === row.exercise_id).flatMap((t) => t.sets);
       return {
-        row,
+        row, sets, last, required,
         exercise: library.get(row.exercise_id),
-        sets: live(await db.rows('sets').where('workout_exercise_id').equals(row.id).toArray()).sort(byPosition),
-        last: await lastSets(db, row.exercise_id, workout.id),
-        records: recordsBroken(history.map((h) => h.set), (set) => workoutOf.get(set.id)!),
+        records: recordsBroken([...history.map((h) => h.set), ...now], (set) => workoutOf.get(set.id) ?? row.workout_id),
       };
-    }));
-  }, [db, workout?.id, library]);
+    });
+  }, [today, earlier, library]);
 
   if (workout === null) {
     return (
@@ -108,8 +128,11 @@ export function Workout() {
     all.find(({ set }) => !set.completed_at);
 
   const complete = async ({ entry, set }: { entry: Entry; set: SetRow }) => {
+    // After a set is done, the same button belongs to the next one. A double tap must not complete both.
+    if (!set.completed_at && Date.now() - lastCompletion.current < 600) return;
     setSelectedId(null);
     if (set.completed_at) return;
+    lastCompletion.current = Date.now();
     startRest(entry.exercise.name, library.pref(entry.exercise.id)?.rest_seconds ?? settings.defaultRestSeconds);
     await patch(db, 'sets', set.id, { completed_at: new Date().toISOString() });
   };
@@ -169,7 +192,7 @@ export function Workout() {
       <aside className="dock" aria-label="Current set">
         <RestBar />
         {current ? (
-          <Controls key={current.set.id} {...current} step={weightStep(current.entry.exercise, library.pref(current.entry.exercise.id))}
+          <Controls {...current} step={weightStep(current.entry.exercise, library.pref(current.entry.exercise.id))}
             onComplete={() => void complete(current)} />
         ) : all.length > 0 ? (
           <button className="btn primary big" onClick={() => setDialog('finish')}>Finish workout</button>
@@ -226,10 +249,10 @@ function describePlan({ sets }: Suggestion, exercise: Exercise) {
 /** What to aim for today and why. It only changes the numbers when tapped. */
 function SuggestionNote({ entry, step }: { entry: Entry; step: number }) {
   const db = useDb();
-  const { exercise, row, sets, last } = entry;
+  const { exercise, row, sets, last, required } = entry;
   if (sets.every((s) => s.completed_at)) return null;
   const suggestion = suggest(last, {
-    sets: sets.length, repMin: row.rep_min, repMax: row.rep_max, step, loadType: exercise.loadType, tracking: exercise.tracking,
+    sets: sets.length, required, repMin: row.rep_min, repMax: row.rep_max, step, loadType: exercise.loadType, tracking: exercise.tracking,
   });
   if (!suggestion) return null;
   const filledIn = sets.every((set, i) => set.completed_at || (
@@ -251,13 +274,18 @@ function SuggestionNote({ entry, step }: { entry: Entry; step: number }) {
 
 function Controls({ entry, set, step, onComplete }: { entry: Entry; set: SetRow; step: number; onComplete: () => void }) {
   const db = useDb();
-  const change = (fields: Partial<Pick<SetRow, 'weight_kg' | 'reps' | 'duration_seconds'>>) => void changeSet(db, entry.sets, set, fields);
+  const change = (next: (stored: SetRow) => Partial<SetValues>) => void changeSet(db, set.id, next);
   const timed = entry.exercise.tracking === 'time';
   const weighted = set.load_type !== 'bodyweight';
   const amount = (timed ? set.duration_seconds : set.reps) ?? 0;
   const amountStep = timed ? 5 : 1;
-  const setAmount = (value: number) => change(timed ? { duration_seconds: value } : { reps: value });
-  const addWeight = (by: number) => change({ weight_kg: Math.round(Math.max(0, (set.weight_kg ?? 0) + by) * 100) / 100 });
+  const setAmount = (value: number) => change(() => (timed ? { duration_seconds: value } : { reps: value }));
+  const addAmount = (by: number) => change((stored) => {
+    const value = Math.min(timed ? 3600 : 1000, Math.max(0, ((timed ? stored.duration_seconds : stored.reps) ?? 0) + by));
+    return timed ? { duration_seconds: value } : { reps: value };
+  });
+  const addWeight = (by: number) => change((stored) => (
+    { weight_kg: Math.min(2000, Math.round(Math.max(0, (stored.weight_kg ?? 0) + by) * 100) / 100) }));
   const missing = weighted && set.weight_kg === null ? 'Enter the weight' : amount < 1 ? `Enter the ${timed ? 'seconds' : 'reps'}` : null;
 
   return (
@@ -266,13 +294,14 @@ function Controls({ entry, set, step, onComplete }: { entry: Entry; set: SetRow;
         <strong>{entry.exercise.name}</strong>
         <span className="muted small nowrap">Set {entry.sets.findIndex((s) => s.id === set.id) + 1} of {entry.sets.length}</span>
       </div>
-      <div className="steppers">
+      {/* New fields for every set. The button below stays the same one, so it keeps the keyboard focus. */}
+      <div className="steppers" key={set.id}>
         {weighted && (
           <Stepper label="Weight (kg)" less={() => addWeight(-step)} more={() => addWeight(step)}>
-            <NumberInput decimal max={2000} aria-label="Weight in kg" placeholder="0" value={set.weight_kg} onValue={(v) => change({ weight_kg: v })} />
+            <NumberInput decimal max={2000} aria-label="Weight in kg" placeholder="0" value={set.weight_kg} onValue={(v) => change(() => ({ weight_kg: v }))} />
           </Stepper>
         )}
-        <Stepper label={timed ? 'Seconds' : 'Reps'} less={() => setAmount(Math.max(0, amount - amountStep))} more={() => setAmount(amount + amountStep)}>
+        <Stepper label={timed ? 'Seconds' : 'Reps'} less={() => addAmount(-amountStep)} more={() => addAmount(amountStep)}>
           <NumberInput max={timed ? 3600 : 1000} aria-label={timed ? 'Seconds' : 'Reps'} value={amount} onValue={(v) => setAmount(v ?? 0)} />
         </Stepper>
       </div>

@@ -216,6 +216,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.7); }
   /* Margins instead of a row gap: the dock spans many empty rows, and each would add its gap to the page. */
   .workout > * { grid-column: 1; margin-bottom: 24px; }
   .workout > .dock { grid-column: 2; grid-row: 1 / span 60; position: sticky; top: 40px; align-self: start; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  /* Below the buttons, so they don't move away from the pointer when a rest starts. */
+  .dock .rest { order: 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

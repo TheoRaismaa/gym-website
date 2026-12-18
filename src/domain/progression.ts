@@ -1,7 +1,10 @@
 import type { LoadType, SetRow, Tracking } from './types';
 
 export interface Target {
+  /** How many sets to suggest numbers for today. */
   sets: number;
+  /** How many sets last time had to have before weight is added. */
+  required: number;
   repMin: number;
   repMax: number;
   /** kg to add when moving up. */
@@ -28,11 +31,11 @@ const amountOf = (set: SetRow, tracking: Tracking) => (tracking === 'time' ? set
  */
 export function suggest(last: SetRow[], target: Target): Suggestion | null {
   if (!last.length || target.sets < 1) return null;
-  const { repMin, repMax, step, loadType, tracking } = target;
+  const { required, repMin, repMax, step, loadType, tracking } = target;
   const unit = tracking === 'time' ? 'seconds' : 'reps';
   const planned = Array.from({ length: target.sets }, (_, i) => last[i] ?? last[last.length - 1]);
   const reachedTop = last.every((set) => amountOf(set, tracking) >= repMax);
-  const didAll = last.length >= target.sets;
+  const didAll = last.length >= required;
   const weighted = loadType !== 'bodyweight' && last.every((set) => set.weight_kg !== null);
 
   if (reachedTop && didAll && weighted) {
@@ -59,7 +62,7 @@ export function suggest(last: SetRow[], target: Target): Suggestion | null {
 
   let reason: string;
   if (reachedTop && !weighted) reason = `You reached ${repMax} ${unit} on every set. Keep adding ${unit}, or switch to a harder exercise.`;
-  else if (reachedTop && !didAll) reason = `You did ${last.length} of ${target.sets} sets last time. Do all ${target.sets} at ${repMax} ${unit} before adding weight.`;
+  else if (reachedTop && !didAll) reason = `You did ${last.length} of ${required} sets last time. Do all ${required} at ${repMax} ${unit} before adding weight.`;
   else reason = `Not every set reached ${repMax} ${unit} last time, so ${weighted ? 'keep the weight and ' : ''}aim for ${tracking === 'time' ? `${more} seconds` : 'one rep'} more.`;
   return { kind: 'repeat', sets, reason };
 }

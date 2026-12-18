@@ -5,6 +5,7 @@ import { CATALOG } from '../domain/catalog';
 import type { MuscleId } from '../domain/muscles';
 import { counts } from '../domain/records';
 import { byPosition } from '../domain/rotation';
+import { hasData } from '../sync/engine';
 import { DEFAULT_SETTINGS, type CustomExerciseRow, type Exercise, type ExercisePrefRow, type UserSettings } from '../domain/types';
 import type { TrainedSet } from '../domain/volume';
 
@@ -52,6 +53,11 @@ export function useLibrary(): Library | undefined {
 export function useSettings(): UserSettings | undefined {
   const db = useDb();
   return useLiveQuery(async () => ({ ...DEFAULT_SETTINGS, ...(await db.rows('settings').get('main'))?.data }), [db]);
+}
+
+export function useHasData() {
+  const db = useDb();
+  return useLiveQuery(() => hasData(db), [db]);
 }
 
 export function useRoutines() {

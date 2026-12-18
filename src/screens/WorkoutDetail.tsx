@@ -23,7 +23,7 @@ export function WorkoutDetail() {
   const [editing, setEditing] = useState<{ set: SetRow; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const workout = useLiveQuery(async () => (await db.rows('workouts').get(id)) ?? null, [db, id]);
-  const entries = useLiveQuery(async () => {
+  const all = useLiveQuery(async () => {
     const rows = live(await db.rows('workout_exercises').where('workout_id').equals(id).toArray()).sort(byPosition);
     return Promise.all(rows.map(async (row) => {
       const history = await exerciseHistory(db, row.exercise_id);
@@ -37,6 +37,7 @@ export function WorkoutDetail() {
     }));
   }, [db, id]);
 
+  const entries = all?.filter(({ sets }) => sets.length);
   if (!library || workout === undefined || !entries) return null;
   if (!workout || workout.deleted || !workout.finished_at) {
     return <div className="page"><h1>Workout not found</h1><Link className="btn" to="/progress">Go to Progress</Link></div>;

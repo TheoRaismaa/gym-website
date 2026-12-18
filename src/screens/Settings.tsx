@@ -7,7 +7,7 @@ import { useLibrary, useSettings } from '../data/queries';
 import { supabase } from '../sync/supabase';
 import { NumberInput } from '../ui/NumberInput';
 import { Choice } from '../ui/Choice';
-import { Confirm } from '../ui/Sheet';
+import { Confirm, Sheet } from '../ui/Sheet';
 import { SyncBadge } from '../ui/SyncBadge';
 
 export function Settings() {
@@ -98,13 +98,23 @@ export function Settings() {
         <button className="btn start">Change password</button>
       </form>
       <p className="small muted">Body drawings adapted from MuscleMap by Melih Çolpan. <a href="./licenses.txt" target="_blank" rel="noopener">Licenses</a></p>
-      {leaving && (
+      {leaving && (waiting && signedIn ? (
+        <Sheet title="Log out?" onClose={() => setLeaving(false)}>
+          <p className="muted">{waiting} {waiting === 1 ? 'change hasn’t' : 'changes haven’t'} synced yet. If you keep your data here, they sync when you log in on this device again. Until then, someone else using this device could find all your workouts and measurements.</p>
+          <p className="muted">If you erase it, what hasn’t synced is lost for good.</p>
+          <div className="stack">
+            <button className="btn" onClick={() => void signOut()}>Log out and keep my data here</button>
+            <button className="btn danger" onClick={() => void signOut(true)}>Log out and erase this device</button>
+            <button className="btn" onClick={() => setLeaving(false)}>Cancel</button>
+          </div>
+        </Sheet>
+      ) : (
         <Confirm title={signedIn ? 'Log out?' : 'Log in again?'} action={signedIn ? 'Log out' : 'Continue to login'}
           text={waiting
-            ? `${waiting} changes haven’t synced yet. They stay on this device and sync when you log in here again.`
+            ? 'What hasn’t synced stays on this device and syncs when you log in here again.'
             : 'Everything is synced. Your data is removed from this device and comes back when you log in.'}
           onClose={() => setLeaving(false)} onConfirm={() => void signOut()} />
-      )}
+      ))}
     </div>
   );
 }
