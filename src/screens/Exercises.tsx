@@ -5,7 +5,7 @@ import { useDb } from '../app/session';
 import { exerciseHistory, savePref } from '../data/actions';
 import { newId, remove, save } from '../data/db';
 import { useLibrary, useSettings, weightStep } from '../data/queries';
-import { tiktokAppSearchUrl, tiktokSearchUrl } from '../domain/catalog';
+import { tiktokAppSearchUrl, tiktokSearchUrl, webSearchUrl } from '../domain/catalog';
 import { EQUIPMENT, MUSCLES, MUSCLE_IDS, type EquipmentId, type MuscleId } from '../domain/muscles';
 import { bests, RECORD_NAMES, type RecordKind } from '../domain/records';
 import type { Exercise } from '../domain/types';
@@ -199,10 +199,16 @@ export function ExerciseDetail() {
         )}
         <div className="row wrap">
           {player && !playing && <button className="btn" onClick={() => setPlaying(true)}>Play here</button>}
-          {!pref?.video_url && onPhone && <a className="btn" href={tiktokAppSearchUrl(exercise.name)}>Search TikTok</a>}
-          <a className="btn" target="_blank" rel="noopener noreferrer" href={pref?.video_url ?? tiktokSearchUrl(exercise.name)}>
-            {pref?.video_url ? 'Open video' : onPhone ? 'Search on the web' : 'Search TikTok'}
-          </a>
+          {pref?.video_url ? (
+            <a className="btn" target="_blank" rel="noopener noreferrer" href={pref.video_url}>Open video</a>
+          ) : (
+            <>
+              {onPhone
+                ? <a className="btn" href={tiktokAppSearchUrl(exercise.name)}>Search TikTok</a>
+                : <a className="btn" target="_blank" rel="noopener noreferrer" href={tiktokSearchUrl(exercise.name)}>Search TikTok</a>}
+              <a className="btn" target="_blank" rel="noopener noreferrer" href={webSearchUrl(exercise.name)}>Search on the web</a>
+            </>
+          )}
           <button className="btn" onClick={() => setDialog('video')}>{pref?.video_url ? 'Change video' : 'Add a video link'}</button>
         </div>
         <p className="small muted">Videos need a connection. {player && !playing && 'TikTok only loads if you play it.'}</p>

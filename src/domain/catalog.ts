@@ -241,3 +241,6 @@ export const tiktokSearchUrl = (name: string) =>
  */
 export const tiktokAppSearchUrl = (name: string) =>
   `snssdk1233://search?keyword=${encodeURIComponent(`${name} exercise form`)}`;
+
+export const webSearchUrl = (name: string) =>
+  `https://www.google.com/search?q=${encodeURIComponent(`${name} exercise form`)}`;
