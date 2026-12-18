@@ -1,6 +1,6 @@
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { APP_NAME } from '../config';
 import { useActiveWorkout } from '../data/queries';
 import { ExerciseDetail, Exercises } from '../screens/Exercises';
@@ -13,26 +13,33 @@ import { Icon } from '../ui/Icon';
 import { CrashScreen } from './CrashScreen';
 import { SessionProvider } from './session';
 
-export const App = () => (
-  <CrashScreen><SessionProvider login={<Login />}><Shell /></SessionProvider></CrashScreen>
-);
+export function App() {
+  // Registered before login, so the app is stored for offline use and can update from the login page too.
+  const { needRefresh: [updateReady], updateServiceWorker } = useRegisterSW();
+  const banner = updateReady && (
+    <div className="banner" role="status">
+      <span>A new version is ready.</span>
+      <button className="btn" onClick={() => void updateServiceWorker(true)}>Update now</button>
+    </div>
+  );
+  return (
+    <CrashScreen>
+      <SessionProvider login={<>{banner}<Login /></>}><Shell banner={banner} /></SessionProvider>
+    </CrashScreen>
+  );
+}
 
-function Shell() {
+function Shell({ banner }: { banner: ReactNode }) {
   const active = useActiveWorkout();
   const { pathname } = useLocation();
-  const { needRefresh: [updateReady], updateServiceWorker } = useRegisterSW();
   // Braces matter: newer browsers return a promise here, and React would call it as a cleanup function.
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   const logging = pathname === '/workout' && active;
 
   return (
     <div className="app">
-      {updateReady && active === null && (
-        <div className="banner" role="status">
-          <span>A new version is ready.</span>
-          <button className="btn" onClick={() => void updateServiceWorker(true)}>Update now</button>
-        </div>
-      )}
+      {/* Never during a workout. */}
+      {active === null && banner}
       <main>
         <Routes>
           <Route path="/" element={<Today />} />
