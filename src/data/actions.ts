@@ -1,4 +1,3 @@
-import { FAVORITE_IDS } from '../domain/catalog';
 import type { Suggestion } from '../domain/progression';
 import { counts } from '../domain/records';
 import { byPosition } from '../domain/rotation';
@@ -31,7 +30,7 @@ export const savePref = (db: GymDb, exerciseId: string, fields: Partial<Omit<Exe
   });
 });
 
-export async function addStarterPlan(db: GymDb, plan: StarterPlan, markFavorites: boolean) {
+export async function addStarterPlan(db: GymDb, plan: StarterPlan) {
   const existing = await db.rows('routines').toArray();
   let position = Math.max(0, ...live(existing).map((r) => r.position));
   const changes: Changes = [];
@@ -47,8 +46,12 @@ export async function addStarterPlan(db: GymDb, plan: StarterPlan, markFavorites
       } }));
   }
   await saveAll(db, changes);
-  if (markFavorites) for (const id of FAVORITE_IDS) await savePref(db, id, { favorite: true });
 }
+
+/** Back to choosing a plan. Workouts keep their own copy of the name and exercises, so they aren't affected. */
+export const removeAllRoutines = (db: GymDb) => together(db, async () => {
+  for (const routine of live(await db.rows('routines').toArray())) await patch(db, 'routines', routine.id, { deleted: true });
+});
 
 export async function duplicateRoutine(db: GymDb, routine: RoutineRow): Promise<string> {
   const id = newId();

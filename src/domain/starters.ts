@@ -1,4 +1,4 @@
-import { FAVORITE_IDS } from './catalog';
+import { CORE_IDS } from './catalog';
 
 /** [exercise id, sets, lowest reps, highest reps] */
 type Line = [string, number, number, number];
@@ -73,5 +73,5 @@ export const STARTER_PLANS: StarterPlan[] = [
   },
 ];
 
-/** Anything the owner did not list is a gap-filler and is marked as a suggestion. */
-export const isSuggestion = (exerciseId: string) => !FAVORITE_IDS.includes(exerciseId);
+/** Anything else in a plan is a gap-filler and is marked as a suggestion. */
+export const isSuggestion = (exerciseId: string) => !CORE_IDS.includes(exerciseId);

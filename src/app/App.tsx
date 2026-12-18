@@ -24,7 +24,7 @@ export function App() {
   const banner = updateReady && (
     <div className="banner" role="status">
       <span>A new version is ready.</span>
-      <button className="btn" onClick={() => void updateServiceWorker(true)}>Update now</button>
+      <button className="btn primary" onClick={() => void updateServiceWorker(true)}>Update now</button>
     </div>
   );
   return (
@@ -70,8 +70,6 @@ function Shell({ banner }: { banner: ReactNode }) {
 
   return (
     <div className="app">
-      {/* Never during a workout. */}
-      {active === null && banner}
       <main ref={main}>
         <Routes>
           <Route path="/" element={<Today />} />
@@ -87,6 +85,8 @@ function Shell({ banner }: { banner: ReactNode }) {
           <Route path="*" element={<div className="page"><h1>Page not found</h1><Link className="btn" to="/">Go to Today</Link></div>} />
         </Routes>
       </main>
+      {/* At the bottom, within reach of a thumb. Never during a workout. */}
+      {active === null && banner}
       {active && !logging && (
         <Link className="resume" to="/workout"><span>Resume {active.name}</span><Icon name="next" /></Link>
       )}

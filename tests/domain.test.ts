@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG, FAVORITE_IDS, tiktokSearchUrl } from '../src/domain/catalog';
+import { CATALOG, CORE_IDS, tiktokSearchUrl } from '../src/domain/catalog';
 import { nextRoutine } from '../src/domain/rotation';
 import { STARTER_PLANS } from '../src/domain/starters';
 import type { RoutineRow, WorkoutRow } from '../src/domain/types';
@@ -30,9 +30,9 @@ describe('rotation', () => {
 describe('built-in content', () => {
   const ids = CATALOG.map((e) => e.id);
   it('has unique ids', () => expect(new Set(ids).size).toBe(ids.length));
-  it('includes every favorite and every starter exercise', () => {
+  it('includes every core and every starter exercise', () => {
     const used = STARTER_PLANS.flatMap((p) => p.routines.flatMap((r) => r.exercises.map(([id]) => id)));
-    expect([...FAVORITE_IDS, ...used].filter((id) => !ids.includes(id))).toEqual([]);
+    expect([...CORE_IDS, ...used].filter((id) => !ids.includes(id))).toEqual([]);
   });
   it('gives every exercise instructions and a main muscle that is not also secondary', () => {
     for (const e of CATALOG) {

@@ -211,8 +211,8 @@ export const CATALOG: Exercise[] = [
   ], { tracking: 'time', loadType: 'bodyweight' }),
 ];
 
-/** The exercises the owner asked for. Marked as favorites on a new account. */
-export const FAVORITE_IDS = [
+/** The exercises the starter plans are built around. */
+export const CORE_IDS = [
   'straight-arm-pulldown',
   'linear-leg-press',
   'standing-calf-raise',

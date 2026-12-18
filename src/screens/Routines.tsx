@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useDb } from '../app/session';
-import { addStarterPlan, duplicateRoutine, move } from '../data/actions';
+import { addStarterPlan, duplicateRoutine, move, removeAllRoutines } from '../data/actions';
 import { newId, patch, remove, save } from '../data/db';
 import { live, useLibrary, useRoutines, useSettings } from '../data/queries';
 import { byPosition } from '../domain/rotation';
@@ -20,6 +20,7 @@ export function Routines() {
   const navigate = useNavigate();
   const routines = useRoutines();
   const [starters, setStarters] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const library = useLibrary();
   const settings = useSettings();
   const lines = useLiveQuery(async () => live(await db.rows('routine_exercises').toArray()), [db]);
@@ -60,7 +61,10 @@ export function Routines() {
               </li>
             ))}
           </ul>
-          <button className="btn" onClick={() => setStarters(true)}>Add a starter rotation</button>
+          <div className="row wrap">
+            <button className="btn" onClick={() => setStarters(true)}>Add another plan</button>
+            <button className="btn danger" onClick={() => setRestarting(true)}>Start over</button>
+          </div>
           {planned.length > 0 && (
             <section className="stack">
               <h2>Muscles in the full rotation</h2>
@@ -72,35 +76,39 @@ export function Routines() {
           )}
         </>
       ) : (
-        <StarterPicker />
+        <section className="stack">
+          <h2>Choose a plan</h2>
+          <p className="muted">The app suggests the next workout in order, whichever day you train. You can edit everything later, or start over with another plan.</p>
+          <PlanList />
+        </section>
       )}
-      {starters && <Sheet title="Starter rotations" onClose={() => setStarters(false)}><StarterPicker /></Sheet>}
+      {starters && <Sheet title="Add another plan" onClose={() => setStarters(false)}><PlanList onAdded={() => setStarters(false)} /></Sheet>}
+      {restarting && (
+        <Confirm title="Start over?" action="Remove routines"
+          text={`This removes ${routines.length === 1 ? 'your routine' : `all ${routines.length} routines`}, including any changes you made to them. Then you can choose a plan again. Workouts you already logged are kept.`}
+          onClose={() => setRestarting(false)} onConfirm={() => void removeAllRoutines(db)} />
+      )}
     </div>
   );
 }
 
-function StarterPicker() {
+function PlanList({ onAdded }: { onAdded?: () => void }) {
   const db = useDb();
-  const [favorites, setFavorites] = useState(true);
   const [busy, setBusy] = useState(false);
   return (
-    <section className="stack">
-      <h2>Choose a starting rotation</h2>
-      <p className="muted">The app suggests the next workout in order, whichever day you train. You can edit everything later.</p>
-      <label className="check"><input type="checkbox" checked={favorites} onChange={(e) => setFavorites(e.target.checked)} />Mark the 16 core exercises as favorites</label>
-      <ul className="list">
-        {STARTER_PLANS.map((plan) => (
-          <li key={plan.id} className="list-link">
-            <span className="grow"><strong>{plan.name}</strong><span className="small muted">{plan.days} · {plan.routines.map((r) => r.name).join(', ')}</span></span>
-            <button className="btn" disabled={busy} aria-label={`Add ${plan.name}`} onClick={async () => {
-              setBusy(true);
-              await addStarterPlan(db, plan, favorites);
-              setBusy(false);
-            }}>Add</button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className="list">
+      {STARTER_PLANS.map((plan) => (
+        <li key={plan.id} className="list-link">
+          <span className="grow"><strong>{plan.name}</strong><span className="small muted">{plan.days} · {plan.routines.map((r) => r.name).join(', ')}</span></span>
+          <button className="btn" disabled={busy} aria-label={`Add ${plan.name}`} onClick={async () => {
+            setBusy(true);
+            await addStarterPlan(db, plan);
+            setBusy(false);
+            onAdded?.();
+          }}>Add</button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

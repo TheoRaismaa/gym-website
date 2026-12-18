@@ -52,6 +52,14 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await check(page, '2a-today-new');
   await page.getByRole('link', { name: 'Choose a plan' }).click();
   await check(page, '2b-routines-new');
+  // A plan added by mistake can be undone, back to the list of plans.
+  await page.getByRole('button', { name: 'Add Full body A/B' }).click();
+  await expect(page.getByRole('link', { name: /^Full body A/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await check(page, '2c-start-over');
+  await page.getByRole('button', { name: 'Remove routines' }).click();
+  await expect(page.getByRole('heading', { name: 'Choose a plan' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Full body/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Add Upper / lower' }).click();
 
   // The bottom bar stays exactly where it is on every tab.
@@ -73,7 +81,10 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(page.getByText('Synced', { exact: true })).toBeVisible();
   await check(page, '2-today');
   await page.goto('/#/exercises');
-  await expect(page.getByRole('button', { name: 'Favorite: Hip thrust' })).toHaveAttribute('aria-pressed', 'true');
+  const star = page.getByRole('button', { name: 'Favorite: Hip thrust' });
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
   await check(page, '3-exercises');
   await page.goto('/#/exercises/cable-lateral-raise');
   await expect(page.getByRole('link', { name: 'Search TikTok' })).toBeVisible();
@@ -269,7 +280,7 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   const { tables } = JSON.parse(json.text);
   expect(tables.body_measurements).toHaveLength(3);
   expect(tables.sets.filter((s: { completed_at: string | null }) => s.completed_at)).toHaveLength(3);
-  expect(tables.routines).toHaveLength(4);
+  expect(tables.routines.filter((r: { deleted: boolean }) => !r.deleted)).toHaveLength(4);
   const csv = await download('Sets (CSV)');
   expect(csv.text).toContain(',Upper 1,Bench press,2,working,external,62.5,8,');
   expect((await download('Measurements (CSV)')).text).toContain(',Body weight,81.4,kg');
