@@ -1,0 +1,172 @@
+import { FAVORITE_IDS } from '../domain/catalog';
+import { byPosition } from '../domain/rotation';
+import { isSuggestion, type StarterPlan } from '../domain/starters';
+import type { Exercise, ExercisePrefRow, RoutineRow, SetRow, UserSettings, WorkoutRow } from '../domain/types';
+import { newId, patch, save, saveAll, type GymDb } from './db';
+import { live } from './queries';
+
+type Changes = Parameters<typeof saveAll>[1];
+
+export async function saveSettings(db: GymDb, fields: Partial<UserSettings>) {
+  const current = await db.rows('settings').get('main');
+  await save(db, 'settings', { id: 'main', data: { ...current?.data, ...fields } });
+}
+
+export async function savePref(db: GymDb, exerciseId: string, fields: Partial<Omit<ExercisePrefRow, 'id'>>) {
+  const current = await db.rows('exercise_prefs').get(exerciseId);
+  await save(db, 'exercise_prefs', {
+    id: exerciseId,
+    favorite: current?.favorite ?? false,
+    rest_seconds: current?.rest_seconds ?? null,
+    weight_step: current?.weight_step ?? null,
+    video_url: current?.video_url ?? null,
+    ...fields,
+  });
+}
+
+export async function addStarterPlan(db: GymDb, plan: StarterPlan, markFavorites: boolean) {
+  const existing = await db.rows('routines').toArray();
+  let position = Math.max(0, ...live(existing).map((r) => r.position));
+  const changes: Changes = [];
+  for (const routine of plan.routines) {
+    // A fixed id means adding the plan on two devices gives one copy, not two.
+    const fixed = `starter-${routine.id}`;
+    const id = existing.some((r) => r.id === fixed) ? newId() : fixed;
+    changes.push({ table: 'routines', row: { id, name: routine.name, notes: '', position: ++position, in_rotation: true } });
+    routine.exercises.forEach(([exercise_id, target_sets, rep_min, rep_max], i) =>
+      changes.push({ table: 'routine_exercises', row: {
+        id: `${id}-${i}`, routine_id: id, exercise_id, position: i + 1,
+        target_sets, rep_min, rep_max, suggested: isSuggestion(exercise_id),
+      } }));
+  }
+  await saveAll(db, changes);
+  if (markFavorites) for (const id of FAVORITE_IDS) await savePref(db, id, { favorite: true });
+}
+
+export async function duplicateRoutine(db: GymDb, routine: RoutineRow): Promise<string> {
+  const id = newId();
+  const lines = live(await db.rows('routine_exercises').where('routine_id').equals(routine.id).toArray());
+  const { updated_at: _u, seq: _s, ...copy } = routine;
+  await saveAll(db, [
+    { table: 'routines', row: { ...copy, id, name: `${routine.name} copy`.slice(0, 120), position: routine.position + 0.001 } },
+    ...lines.map(({ updated_at: _a, seq: _b, ...line }) => (
+      { table: 'routine_exercises' as const, row: { ...line, id: newId(), routine_id: id } })),
+  ]);
+  return id;
+}
+
+/** Swaps a row with its neighbour. */
+export async function move(
+  db: GymDb,
+  table: 'routines' | 'routine_exercises' | 'workout_exercises',
+  ordered: { id: string; position: number }[],
+  index: number,
+  direction: -1 | 1,
+) {
+  const next = [...ordered];
+  const target = index + direction;
+  if (target < 0 || target >= next.length) return;
+  [next[index], next[target]] = [next[target], next[index]];
+  for (const [i, row] of next.entries()) {
+    if (row.position !== i + 1) await patch(db, table, row.id, { position: i + 1 });
+  }
+}
+
+/** Completed working sets from the latest finished workout that had this exercise. */
+export async function lastSets(db: GymDb, exerciseId: string, exceptWorkout?: string): Promise<SetRow[]> {
+  const entries = live(await db.rows('workout_exercises').where('exercise_id').equals(exerciseId).toArray());
+  const workouts = await db.rows('workouts').bulkGet(entries.map((e) => e.workout_id));
+  const history = entries
+    .map((entry, i) => ({ entry, workout: workouts[i] }))
+    .filter(({ workout }) => workout && !workout.deleted && workout.finished_at && workout.id !== exceptWorkout)
+    .sort((a, b) => Date.parse(b.workout!.started_at) - Date.parse(a.workout!.started_at));
+  for (const { entry } of history) {
+    const sets = live(await db.rows('sets').where('workout_exercise_id').equals(entry.id).toArray())
+      .filter((s) => s.completed_at && s.kind === 'working')
+      .sort(byPosition);
+    if (sets.length) return sets;
+  }
+  return [];
+}
+
+async function exerciseRows(
+  db: GymDb,
+  workoutId: string,
+  exercise: Exercise,
+  position: number,
+  target: { target_sets: number; rep_min: number; rep_max: number },
+): Promise<Changes> {
+  const entryId = newId();
+  const last = await lastSets(db, exercise.id);
+  const { target_sets, rep_min, rep_max } = target;
+  return [
+    { table: 'workout_exercises', row: { id: entryId, workout_id: workoutId, exercise_id: exercise.id, position, rep_min, rep_max } },
+    ...Array.from({ length: target_sets }, (_, i) => {
+      const before = last[i] ?? last.at(-1);
+      return { table: 'sets' as const, row: {
+        id: newId(), workout_exercise_id: entryId, position: i + 1, kind: 'working' as const,
+        load_type: exercise.loadType, weight_kg: before?.weight_kg ?? null,
+        reps: exercise.tracking === 'reps' ? before?.reps ?? rep_min : null,
+        duration_seconds: exercise.tracking === 'time' ? before?.duration_seconds ?? 30 : null,
+        completed_at: null,
+      } };
+    }),
+  ];
+}
+
+export async function startWorkout(db: GymDb, routine: RoutineRow | null, getExercise: (id: string) => Exercise) {
+  const id = newId();
+  const changes: Changes = [{ table: 'workouts', row: {
+    id, routine_id: routine?.id ?? null, name: routine?.name ?? 'Workout', notes: '',
+    started_at: new Date().toISOString(), finished_at: null,
+  } }];
+  if (routine) {
+    const lines = live(await db.rows('routine_exercises').where('routine_id').equals(routine.id).toArray()).sort(byPosition);
+    for (const [i, line] of lines.entries()) {
+      changes.push(...(await exerciseRows(db, id, getExercise(line.exercise_id), i + 1, line)));
+    }
+  }
+  await saveAll(db, changes);
+}
+
+export async function addToWorkout(db: GymDb, workoutId: string, exercise: Exercise, position: number) {
+  await saveAll(db, await exerciseRows(db, workoutId, exercise, position, { target_sets: 3, rep_min: 8, rep_max: 12 }));
+}
+
+export async function addSet(db: GymDb, sets: SetRow[], entryId: string, exercise: Exercise) {
+  const last = sets.at(-1);
+  await save(db, 'sets', {
+    id: newId(), workout_exercise_id: entryId, position: (last?.position ?? 0) + 1, kind: 'working',
+    load_type: exercise.loadType, weight_kg: last?.weight_kg ?? null,
+    reps: exercise.tracking === 'reps' ? last?.reps ?? 8 : null,
+    duration_seconds: exercise.tracking === 'time' ? last?.duration_seconds ?? 30 : null,
+    completed_at: null,
+  });
+}
+
+type Values = Pick<SetRow, 'weight_kg' | 'reps' | 'duration_seconds'>;
+
+/**
+ * Changes a set. A new weight carries over to the later unfinished sets that still had
+ * the old one, so going heavier is a single edit.
+ */
+export async function changeSet(db: GymDb, sets: SetRow[], set: SetRow, fields: Partial<Values>) {
+  await patch(db, 'sets', set.id, fields);
+  if (!('weight_kg' in fields) || set.completed_at) return;
+  for (const later of sets) {
+    if (later.position > set.position && !later.completed_at && later.weight_kg === set.weight_kg) {
+      await patch(db, 'sets', later.id, { weight_kg: fields.weight_kg });
+    }
+  }
+}
+
+/** Planned sets that were never done are removed, so they can't count as training. */
+export async function finishWorkout(db: GymDb, workout: WorkoutRow) {
+  const entries = live(await db.rows('workout_exercises').where('workout_id').equals(workout.id).toArray());
+  for (const entry of entries) {
+    const sets = live(await db.rows('sets').where('workout_exercise_id').equals(entry.id).toArray());
+    for (const set of sets) if (!set.completed_at) await patch(db, 'sets', set.id, { deleted: true });
+    if (!sets.some((s) => s.completed_at)) await patch(db, 'workout_exercises', entry.id, { deleted: true });
+  }
+  await patch(db, 'workouts', workout.id, { finished_at: new Date().toISOString() });
+}

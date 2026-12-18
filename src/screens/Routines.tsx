@@ -1,0 +1,182 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useDb } from '../app/session';
+import { duplicateRoutine, move } from '../data/actions';
+import { newId, patch, remove, save } from '../data/db';
+import { live, useLibrary, useRoutines } from '../data/queries';
+import { byPosition } from '../domain/rotation';
+import type { RoutineExerciseRow } from '../domain/types';
+import { ExercisePicker, muscleNames } from '../ui/ExerciseList';
+import { Icon } from '../ui/Icon';
+import { NumberInput } from '../ui/NumberInput';
+import { Confirm, Sheet } from '../ui/Sheet';
+import { StarterPicker } from './Today';
+
+export function Routines() {
+  const db = useDb();
+  const navigate = useNavigate();
+  const routines = useRoutines();
+  const [starters, setStarters] = useState(false);
+  const counts = useLiveQuery(async () => {
+    const result = new Map<string, number>();
+    for (const line of live(await db.rows('routine_exercises').toArray())) {
+      result.set(line.routine_id, (result.get(line.routine_id) ?? 0) + 1);
+    }
+    return result;
+  }, [db]);
+  if (!routines) return null;
+
+  const create = async () => {
+    const id = newId();
+    const position = Math.max(0, ...routines.map((r) => r.position)) + 1;
+    await save(db, 'routines', { id, name: 'New routine', notes: '', position, in_rotation: true });
+    void navigate(`/routines/${id}`);
+  };
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1>Routines</h1>
+        <button className="btn" onClick={() => void create()}><Icon name="plus" />New routine</button>
+      </div>
+      {routines.length ? (
+        <>
+          <p className="muted">The rotation runs from top to bottom, then starts again.</p>
+          <ul className="list">
+            {routines.map((r, i) => (
+              <li key={r.id} className="row">
+                <Link className="list-link grow" to={`/routines/${r.id}`}>
+                  <span>
+                    <strong>{r.name}</strong>
+                    <span className="small muted">{counts?.get(r.id) ?? 0} exercises{!r.in_rotation && ' · Not in rotation'}</span>
+                  </span>
+                </Link>
+                <button className="icon-btn" aria-label={`Move ${r.name} up`} disabled={i === 0}
+                  onClick={() => void move(db, 'routines', routines, i, -1)}><Icon name="up" /></button>
+                <button className="icon-btn" aria-label={`Move ${r.name} down`} disabled={i === routines.length - 1}
+                  onClick={() => void move(db, 'routines', routines, i, 1)}><Icon name="down" /></button>
+              </li>
+            ))}
+          </ul>
+          <button className="btn" onClick={() => setStarters(true)}>Add a starter rotation</button>
+        </>
+      ) : (
+        <StarterPicker />
+      )}
+      {starters && <Sheet title="Starter rotations" onClose={() => setStarters(false)}><StarterPicker /></Sheet>}
+    </div>
+  );
+}
+
+export function RoutineEdit() {
+  const { id = '' } = useParams();
+  const db = useDb();
+  const navigate = useNavigate();
+  const library = useLibrary();
+  const routine = useLiveQuery(async () => (await db.rows('routines').get(id)) ?? null, [db, id]);
+  const lines = useLiveQuery(
+    async () => live(await db.rows('routine_exercises').where('routine_id').equals(id).toArray()).sort(byPosition),
+    [db, id],
+  );
+  const [picking, setPicking] = useState<RoutineExerciseRow | 'new' | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [name, setName] = useState<string | null>(null);
+  if (!library || routine === undefined || !lines) return null;
+  if (!routine || routine.deleted) {
+    return <div className="page"><h1>This routine was deleted</h1><Link className="btn" to="/routines">Go to Routines</Link></div>;
+  }
+
+  const edit = (line: RoutineExerciseRow, fields: Partial<RoutineExerciseRow>) => void patch(db, 'routine_exercises', line.id, fields);
+
+  return (
+    <div className="page">
+      <Link className="btn quiet back" to="/routines"><Icon name="back" />Routines</Link>
+      <h1 className="sr">Edit {routine.name}</h1>
+      <div className="stack">
+        <label className="field">Name
+          <input maxLength={120} value={name ?? routine.name} onBlur={() => setName(null)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (e.target.value.trim()) void patch(db, 'routines', id, { name: e.target.value.trim() });
+            }} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={routine.in_rotation} onChange={(e) => void patch(db, 'routines', id, { in_rotation: e.target.checked })} />
+          Include in rotation
+        </label>
+      </div>
+      <section className="stack">
+        <h2>Exercises</h2>
+        {lines.length ? (
+          <ul className="list">
+            {lines.map((line, i) => {
+              const exercise = library.get(line.exercise_id);
+              const unit = exercise.tracking === 'time' ? 'seconds' : 'reps';
+              return (
+                <li key={line.id} className="line">
+                  <div className="row">
+                    <div className="grow">
+                      <Link to={`/exercises/${exercise.id}`}><strong>{exercise.name}</strong></Link>
+                      <p className="small muted">{muscleNames(exercise.primary)}</p>
+                    </div>
+                    <button className="icon-btn" aria-label={`Move ${exercise.name} up`} disabled={i === 0}
+                      onClick={() => void move(db, 'routine_exercises', lines, i, -1)}><Icon name="up" /></button>
+                    <button className="icon-btn" aria-label={`Move ${exercise.name} down`} disabled={i === lines.length - 1}
+                      onClick={() => void move(db, 'routine_exercises', lines, i, 1)}><Icon name="down" /></button>
+                  </div>
+                  {/* Moving one end of the range past the other takes the other along, so it is always valid. */}
+                  <div className="targets">
+                    <label className="field">Sets
+                      <NumberInput min={1} max={20} value={line.target_sets} onValue={(v) => v && edit(line, { target_sets: v })} />
+                    </label>
+                    <label className="field">Lowest {unit}
+                      <NumberInput min={1} max={3600} value={line.rep_min} commitOnBlur
+                        onValue={(v) => v && edit(line, { rep_min: v, rep_max: Math.max(v, line.rep_max) })} />
+                    </label>
+                    <label className="field">Highest {unit}
+                      <NumberInput min={1} max={3600} value={line.rep_max} commitOnBlur
+                        onValue={(v) => v && edit(line, { rep_max: v, rep_min: Math.min(v, line.rep_min) })} />
+                    </label>
+                  </div>
+                  <div className="row wrap">
+                    {line.suggested && (
+                      <>
+                        <span className="tag">Suggestion</span>
+                        <button className="btn quiet" aria-label={`Keep ${exercise.name}`} onClick={() => edit(line, { suggested: false })}>Keep</button>
+                      </>
+                    )}
+                    <button className="btn quiet" aria-label={`Swap ${exercise.name}`} onClick={() => setPicking(line)}>Swap</button>
+                    <button className="btn quiet" aria-label={`Remove ${exercise.name}`} onClick={() => void remove(db, 'routine_exercises', line.id)}>Remove</button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="empty muted">No exercises yet. Add the first one.</p>
+        )}
+        <button className="btn" onClick={() => setPicking('new')}><Icon name="plus" />Add exercise</button>
+      </section>
+      <div className="row wrap">
+        <button className="btn" onClick={async () => void navigate(`/routines/${await duplicateRoutine(db, routine)}`)}>Duplicate routine</button>
+        <button className="btn danger" onClick={() => setDeleting(true)}>Delete routine</button>
+      </div>
+      {picking && (
+        <ExercisePicker title={picking === 'new' ? 'Add exercise' : 'Swap exercise'} library={library} onClose={() => setPicking(null)}
+          onPick={(exercise) => {
+            if (picking !== 'new') return edit(picking, { exercise_id: exercise.id, suggested: false });
+            const timed = exercise.tracking === 'time';
+            void save(db, 'routine_exercises', {
+              id: newId(), routine_id: id, exercise_id: exercise.id, position: (lines.at(-1)?.position ?? 0) + 1,
+              target_sets: 3, rep_min: timed ? 30 : 8, rep_max: timed ? 60 : 12, suggested: false,
+            });
+          }} />
+      )}
+      {deleting && (
+        <Confirm title={`Delete ${routine.name}?`} text="Workouts you already logged are kept." action="Delete routine"
+          onClose={() => setDeleting(false)} onConfirm={async () => { await remove(db, 'routines', id); void navigate('/routines'); }} />
+      )}
+    </div>
+  );
+}

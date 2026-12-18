@@ -1,0 +1,20 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+test-results/
+playwright-report/
+*.local
+.env
+.env.*
+!.env.example
+
+# Personal data never belongs in this repository
+exports/
+backups/
+*.dump
+*.backup
+
+supabase/.temp/
+supabase/.branches/
+.DS_Store
