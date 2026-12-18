@@ -5,6 +5,7 @@ import { saveSettings } from '../data/actions';
 import { useSettings } from '../data/queries';
 import { supabase } from '../sync/supabase';
 import { NumberInput } from '../ui/NumberInput';
+import { Choice } from '../ui/Choice';
 import { Confirm } from '../ui/Sheet';
 import { SyncBadge } from '../ui/SyncBadge';
 
@@ -46,6 +47,25 @@ export function Settings() {
             onValue={(v) => v !== null && void saveSettings(db, { defaultRestSeconds: v })} />
         </label>
       </section>
+      <section className="stack">
+        <h2>Muscle map</h2>
+        <Choice legend="Figure" value={settings.bodyFigure} onChange={(bodyFigure) => void saveSettings(db, { bodyFigure })}
+          options={[['male', 'Man'], ['female', 'Woman']]} />
+        <label className="field">Target sets per muscle each week
+          <NumberInput min={1} max={50} value={settings.weeklySetTarget} commitOnBlur
+            onValue={(v) => v !== null && void saveSettings(db, { weeklySetTarget: v })} />
+        </label>
+        <div className="filters">
+          <label className="field">A set counts this much for a main muscle
+            <NumberInput decimal max={5} value={settings.primaryValue} commitOnBlur
+              onValue={(v) => v !== null && void saveSettings(db, { primaryValue: v })} />
+          </label>
+          <label className="field">And this much for a helping muscle
+            <NumberInput decimal max={5} value={settings.secondaryValue} commitOnBlur
+              onValue={(v) => v !== null && void saveSettings(db, { secondaryValue: v })} />
+          </label>
+        </div>
+      </section>
       <form className="stack" onSubmit={changePassword}>
         <h2>Change password</h2>
         <input type="text" name="username" autoComplete="username" value={user.email} readOnly hidden />
@@ -55,6 +75,7 @@ export function Settings() {
         {message && <p role="status">{message}</p>}
         <button className="btn start">Change password</button>
       </form>
+      <p className="small muted">Body drawings adapted from MuscleMap by Melih Çolpan. <a href="./licenses.txt" target="_blank" rel="noopener">Licenses</a></p>
       {leaving && (
         <Confirm title={signedIn ? 'Log out?' : 'Log in again?'} action={signedIn ? 'Log out' : 'Continue to login'}
           text={waiting

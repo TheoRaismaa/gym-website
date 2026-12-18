@@ -4,9 +4,11 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { useDb } from '../app/session';
 import { duplicateRoutine, move } from '../data/actions';
 import { newId, patch, remove, save } from '../data/db';
-import { live, useLibrary, useRoutines } from '../data/queries';
+import { live, useLibrary, useRoutines, useSettings } from '../data/queries';
 import { byPosition } from '../domain/rotation';
 import type { RoutineExerciseRow } from '../domain/types';
+import { plannedSetsPerMuscle } from '../domain/volume';
+import { Coverage, RoutineMuscles } from '../ui/Coverage';
 import { ExercisePicker, muscleNames } from '../ui/ExerciseList';
 import { Icon } from '../ui/Icon';
 import { NumberInput } from '../ui/NumberInput';
@@ -18,14 +20,13 @@ export function Routines() {
   const navigate = useNavigate();
   const routines = useRoutines();
   const [starters, setStarters] = useState(false);
-  const counts = useLiveQuery(async () => {
-    const result = new Map<string, number>();
-    for (const line of live(await db.rows('routine_exercises').toArray())) {
-      result.set(line.routine_id, (result.get(line.routine_id) ?? 0) + 1);
-    }
-    return result;
-  }, [db]);
-  if (!routines) return null;
+  const library = useLibrary();
+  const settings = useSettings();
+  const lines = useLiveQuery(async () => live(await db.rows('routine_exercises').toArray()), [db]);
+  if (!routines || !library || !settings || !lines) return null;
+
+  const rotation = new Set(routines.filter((r) => r.in_rotation).map((r) => r.id));
+  const planned = lines.filter((l) => rotation.has(l.routine_id));
 
   const create = async () => {
     const id = newId();
@@ -49,7 +50,7 @@ export function Routines() {
                 <Link className="list-link grow" to={`/routines/${r.id}`}>
                   <span>
                     <strong>{r.name}</strong>
-                    <span className="small muted">{counts?.get(r.id) ?? 0} exercises{!r.in_rotation && ' · Not in rotation'}</span>
+                    <span className="small muted">{lines.filter((l) => l.routine_id === r.id).length} exercises{!r.in_rotation && ' · Not in rotation'}</span>
                   </span>
                 </Link>
                 <button className="icon-btn" aria-label={`Move ${r.name} up`} disabled={i === 0}
@@ -60,6 +61,15 @@ export function Routines() {
             ))}
           </ul>
           <button className="btn" onClick={() => setStarters(true)}>Add a starter rotation</button>
+          {planned.length > 0 && (
+            <section className="stack">
+              <h2>Muscles in the full rotation</h2>
+              <p className="muted">Planned sets if you finish the whole rotation once a week, against your target of {settings.weeklySetTarget}. Finish it twice and the sets double.</p>
+              <Coverage days={7} settings={settings} library={library} label="Planned sets per muscle"
+                sets={plannedSetsPerMuscle(planned.map((l) => ({ exercise: library.get(l.exercise_id), sets: l.target_sets })), settings)}
+                planned={new Set(planned.map((l) => l.exercise_id))} />
+            </section>
+          )}
         </>
       ) : (
         <StarterPicker />
@@ -74,6 +84,7 @@ export function RoutineEdit() {
   const db = useDb();
   const navigate = useNavigate();
   const library = useLibrary();
+  const settings = useSettings();
   const routine = useLiveQuery(async () => (await db.rows('routines').get(id)) ?? null, [db, id]);
   const lines = useLiveQuery(
     async () => live(await db.rows('routine_exercises').where('routine_id').equals(id).toArray()).sort(byPosition),
@@ -82,7 +93,7 @@ export function RoutineEdit() {
   const [picking, setPicking] = useState<RoutineExerciseRow | 'new' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState<string | null>(null);
-  if (!library || routine === undefined || !lines) return null;
+  if (!library || !settings || routine === undefined || !lines) return null;
   if (!routine || routine.deleted) {
     return <div className="page"><h1>This routine was deleted</h1><Link className="btn" to="/routines">Go to Routines</Link></div>;
   }
@@ -158,6 +169,13 @@ export function RoutineEdit() {
         )}
         <button className="btn" onClick={() => setPicking('new')}><Icon name="plus" />Add exercise</button>
       </section>
+      {lines.length > 0 && (
+        <section className="stack">
+          <h2>Muscles in this routine</h2>
+          <RoutineMuscles settings={settings} label="Planned sets per muscle"
+            sets={plannedSetsPerMuscle(lines.map((l) => ({ exercise: library.get(l.exercise_id), sets: l.target_sets })), settings)} />
+        </section>
+      )}
       <div className="row wrap">
         <button className="btn" onClick={async () => void navigate(`/routines/${await duplicateRoutine(db, routine)}`)}>Duplicate routine</button>
         <button className="btn danger" onClick={() => setDeleting(true)}>Delete routine</button>

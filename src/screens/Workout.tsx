@@ -3,9 +3,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { adjustRest, clock, startRest, stopRest, togglePause, useRest } from '../app/restTimer';
 import { useDb } from '../app/session';
-import { addSet, addToWorkout, changeSet, finishWorkout, lastSets, move, savePref } from '../data/actions';
+import { addSet, addToWorkout, applySuggestion, changeSet, exerciseHistory, finishWorkout, lastSets, move, savePref } from '../data/actions';
 import { patch, remove } from '../data/db';
 import { live, useActiveWorkout, useLibrary, useSettings, weightStep } from '../data/queries';
+import { suggest, type Suggestion } from '../domain/progression';
+import { BROKEN_NAMES, recordsBroken, type RecordKind } from '../domain/records';
 import { byPosition } from '../domain/rotation';
 import type { Exercise, SetRow, WorkoutExerciseRow } from '../domain/types';
 import { ExercisePicker } from '../ui/ExerciseList';
@@ -18,6 +20,7 @@ interface Entry {
   exercise: Exercise;
   sets: SetRow[];
   last: SetRow[];
+  records: Map<string, RecordKind[]>;
 }
 
 export function describeSet(set: SetRow) {
@@ -65,12 +68,17 @@ export function Workout() {
   const entries = useLiveQuery(async (): Promise<Entry[] | undefined> => {
     if (!workout || !library) return undefined;
     const rows = live(await db.rows('workout_exercises').where('workout_id').equals(workout.id).toArray()).sort(byPosition);
-    return Promise.all(rows.map(async (row) => ({
-      row,
-      exercise: library.get(row.exercise_id),
-      sets: live(await db.rows('sets').where('workout_exercise_id').equals(row.id).toArray()).sort(byPosition),
-      last: await lastSets(db, row.exercise_id, workout.id),
-    })));
+    return Promise.all(rows.map(async (row) => {
+      const history = await exerciseHistory(db, row.exercise_id);
+      const workoutOf = new Map(history.map((h) => [h.set.id, h.workoutId]));
+      return {
+        row,
+        exercise: library.get(row.exercise_id),
+        sets: live(await db.rows('sets').where('workout_exercise_id').equals(row.id).toArray()).sort(byPosition),
+        last: await lastSets(db, row.exercise_id, workout.id),
+        records: recordsBroken(history.map((h) => h.set), (set) => workoutOf.get(set.id)!),
+      };
+    }));
   }, [db, workout?.id, library]);
 
   if (workout === null) {
@@ -84,6 +92,10 @@ export function Workout() {
   if (!workout || !library || !settings || !entries) return null;
 
   const all = entries.flatMap((entry) => entry.sets.map((set) => ({ entry, set })));
+  const records = all.flatMap(({ entry, set }) => {
+    const kinds = entry.records.get(set.id);
+    return kinds ? [{ id: set.id, name: entry.exercise.name, set, kinds }] : [];
+  });
   const done = all.filter(({ set }) => set.completed_at).length;
   // By default, carry on from the set completed last, not from the top of the list.
   const lastDone = all.reduce((latest, { set }, i) => {
@@ -131,7 +143,9 @@ export function Workout() {
             </div>
             <button className="icon-btn" aria-label={`Options for ${entry.exercise.name}`} onClick={() => setMenu(entry)}><Icon name="more" /></button>
           </div>
+          <SuggestionNote entry={entry} step={weightStep(entry.exercise, library.pref(entry.exercise.id))} />
           {entry.sets.map((set, i) => {
+            const broken = entry.records.get(set.id);
             const before = entry.last[i];
             const isCurrent = current?.set.id === set.id;
             return (
@@ -139,7 +153,10 @@ export function Workout() {
                 aria-current={isCurrent ? 'step' : undefined} onClick={() => setSelectedId(set.id)}>
                 <span className="muted"><span className="sr">Set </span>{i + 1}</span>
                 <span className="small muted">{before ? `Last ${describeSet(before)}` : 'First time'}</span>
-                <span className="now">{describeSet(set)}</span>
+                <span className="now">
+                  {describeSet(set)}
+                  {broken && <span className="record">Record: {broken.map((k) => BROKEN_NAMES[k]).join(', ')}</span>}
+                </span>
                 {set.completed_at ? <span className="now"><Icon name="check" /><span className="sr">Done</span></span> : <span />}
               </button>
             );
@@ -168,6 +185,19 @@ export function Workout() {
       {dialog === 'finish' && (
         <Sheet title="Finish workout?" onClose={() => setDialog(null)}>
           <p className="muted">{done} sets will be saved.{done < all.length && ` The ${all.length - done} you didn’t do are left out.`}</p>
+          {records.length > 0 && (
+            <div className="stack">
+              <h3>New records</h3>
+              <ul className="list">
+                {records.map((r) => (
+                  <li key={r.id} className="list-link"><span>
+                    <strong>{r.name}, {describeSet(r.set)}</strong>
+                    <span className="small muted">{r.kinds.map((k) => BROKEN_NAMES[k]).join(', ')}</span>
+                  </span></li>
+                ))}
+              </ul>
+            </div>
+          )}
           <button className="btn primary big" onClick={() => void leave(() => finishWorkout(db, workout))}>Finish workout</button>
           <button className="btn" onClick={() => setDialog(null)}>Keep going</button>
         </Sheet>
@@ -179,6 +209,41 @@ export function Workout() {
       {menu && (
         <EntryMenu entry={menu} index={entries.findIndex((e) => e.row.id === menu.row.id)} rows={entries.map((e) => e.row)}
           rest={library.pref(menu.exercise.id)?.rest_seconds ?? settings.defaultRestSeconds} onClose={() => setMenu(null)} />
+      )}
+    </div>
+  );
+}
+
+function describePlan({ sets }: Suggestion, exercise: Exercise) {
+  const unit = exercise.tracking === 'time' ? ' s' : '';
+  const texts = sets.map((s) => `${s.weight === null ? '' : `${s.weight} kg × `}${s.amount}${unit}`);
+  const same = texts.every((t) => t === texts[0]);
+  if (same) return `${texts.length} ${texts.length === 1 ? 'set' : 'sets'} of ${texts[0]}`;
+  if (sets.every((s) => s.weight === sets[0].weight)) return `${sets[0].weight === null ? '' : `${sets[0].weight} kg × `}${sets.map((s) => s.amount).join(', ')}${unit}`;
+  return texts.join(', ');
+}
+
+/** What to aim for today and why. It only changes the numbers when tapped. */
+function SuggestionNote({ entry, step }: { entry: Entry; step: number }) {
+  const db = useDb();
+  const { exercise, row, sets, last } = entry;
+  if (sets.every((s) => s.completed_at)) return null;
+  const suggestion = suggest(last, {
+    sets: sets.length, repMin: row.rep_min, repMax: row.rep_max, step, loadType: exercise.loadType, tracking: exercise.tracking,
+  });
+  if (!suggestion) return null;
+  const filledIn = sets.every((set, i) => set.completed_at || (
+    set.weight_kg === suggestion.sets[i].weight
+    && (exercise.tracking === 'time' ? set.duration_seconds : set.reps) === suggestion.sets[i].amount));
+  return (
+    <div className="suggestion">
+      <div className="grow">
+        <p><strong>{suggestion.kind === 'increase' ? 'Go heavier' : 'Aim for'}: {describePlan(suggestion, exercise)}</strong></p>
+        <p className="small muted">{suggestion.reason}</p>
+      </div>
+      {filledIn ? <span className="small muted">Filled in</span> : (
+        <button className="btn" aria-label={`Use suggestion for ${exercise.name}`}
+          onClick={() => void applySuggestion(db, sets, suggestion, exercise)}>Use</button>
       )}
     </div>
   );

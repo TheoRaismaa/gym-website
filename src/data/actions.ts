@@ -1,4 +1,6 @@
 import { FAVORITE_IDS } from '../domain/catalog';
+import type { Suggestion } from '../domain/progression';
+import { counts } from '../domain/records';
 import { byPosition } from '../domain/rotation';
 import { isSuggestion, type StarterPlan } from '../domain/starters';
 import type { Exercise, ExercisePrefRow, RoutineRow, SetRow, UserSettings, WorkoutRow } from '../domain/types';
@@ -89,6 +91,15 @@ export async function lastSets(db: GymDb, exerciseId: string, exceptWorkout?: st
   return [];
 }
 
+/** Every completed working set of an exercise, with the workout it belongs to. */
+export async function exerciseHistory(db: GymDb, exerciseId: string): Promise<{ set: SetRow; workoutId: string }[]> {
+  const entries = live(await db.rows('workout_exercises').where('exercise_id').equals(exerciseId).toArray());
+  const workouts = await db.rows('workouts').bulkGet(entries.map((e) => e.workout_id));
+  const workoutOf = new Map(entries.filter((_, i) => workouts[i] && !workouts[i]!.deleted).map((e) => [e.id, e.workout_id]));
+  const sets = await db.rows('sets').where('workout_exercise_id').anyOf([...workoutOf.keys()]).toArray();
+  return sets.filter(counts).map((set) => ({ set, workoutId: workoutOf.get(set.workout_exercise_id)! }));
+}
+
 async function exerciseRows(
   db: GymDb,
   workoutId: string,
@@ -130,7 +141,9 @@ export async function startWorkout(db: GymDb, routine: RoutineRow | null, getExe
 }
 
 export async function addToWorkout(db: GymDb, workoutId: string, exercise: Exercise, position: number) {
-  await saveAll(db, await exerciseRows(db, workoutId, exercise, position, { target_sets: 3, rep_min: 8, rep_max: 12 }));
+  await saveAll(db, await exerciseRows(db, workoutId, exercise, position, {
+    target_sets: 3, ...(exercise.tracking === 'time' ? { rep_min: 30, rep_max: 60 } : { rep_min: 8, rep_max: 12 }),
+  }));
 }
 
 export async function addSet(db: GymDb, sets: SetRow[], entryId: string, exercise: Exercise) {
@@ -157,6 +170,18 @@ export async function changeSet(db: GymDb, sets: SetRow[], set: SetRow, fields: 
     if (later.position > set.position && !later.completed_at && later.weight_kg === set.weight_kg) {
       await patch(db, 'sets', later.id, { weight_kg: fields.weight_kg });
     }
+  }
+}
+
+/** Fills a suggestion into the sets that aren't done yet. Every number can still be changed afterwards. */
+export async function applySuggestion(db: GymDb, sets: SetRow[], suggestion: Suggestion, exercise: Exercise) {
+  for (const [i, set] of sets.entries()) {
+    const planned = suggestion.sets[i];
+    if (set.completed_at || !planned) continue;
+    await patch(db, 'sets', set.id, {
+      weight_kg: planned.weight,
+      ...(exercise.tracking === 'time' ? { duration_seconds: planned.amount } : { reps: planned.amount }),
+    });
   }
 }
 

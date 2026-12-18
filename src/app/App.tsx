@@ -5,6 +5,7 @@ import { APP_NAME } from '../config';
 import { useActiveWorkout } from '../data/queries';
 import { ExerciseDetail, Exercises } from '../screens/Exercises';
 import { Login } from '../screens/Login';
+import { Muscles } from '../screens/Muscles';
 import { RoutineEdit, Routines } from '../screens/Routines';
 import { Settings } from '../screens/Settings';
 import { Today } from '../screens/Today';
@@ -46,6 +47,7 @@ function Shell({ banner }: { banner: ReactNode }) {
           <Route path="/workout" element={<Workout />} />
           <Route path="/routines" element={<Routines />} />
           <Route path="/routines/:id" element={<RoutineEdit />} />
+          <Route path="/muscles" element={<Muscles />} />
           <Route path="/exercises" element={<Exercises />} />
           <Route path="/exercises/:id" element={<ExerciseDetail />} />
           <Route path="/settings" element={<Settings />} />
@@ -59,6 +61,7 @@ function Shell({ banner }: { banner: ReactNode }) {
         <div className="brand">{APP_NAME}</div>
         <NavLink to="/" end><Icon name="today" />Today</NavLink>
         <NavLink to="/routines"><Icon name="routines" />Routines</NavLink>
+        <NavLink to="/muscles"><Icon name="muscles" />Muscles</NavLink>
         <NavLink to="/exercises"><Icon name="exercises" />Exercises</NavLink>
         <NavLink to="/settings"><Icon name="settings" />Settings</NavLink>
       </nav>

@@ -1,17 +1,21 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useDb } from '../app/session';
-import { savePref } from '../data/actions';
+import { exerciseHistory, savePref } from '../data/actions';
 import { newId, remove, save } from '../data/db';
 import { useLibrary, useSettings, weightStep } from '../data/queries';
 import { tiktokSearchUrl } from '../domain/catalog';
 import { EQUIPMENT, MUSCLES, MUSCLE_IDS, type EquipmentId, type MuscleId } from '../domain/muscles';
+import { bests, RECORD_NAMES, type RecordKind } from '../domain/records';
 import type { Exercise } from '../domain/types';
 import { cleanVideoUrl, tiktokPlayerUrl } from '../domain/video';
+import { BodyMap } from '../ui/BodyMap';
 import { ExerciseList, muscleNames } from '../ui/ExerciseList';
 import { Icon } from '../ui/Icon';
 import { NumberInput } from '../ui/NumberInput';
 import { Confirm, Sheet } from '../ui/Sheet';
+import { describeSet } from './Workout';
 
 function FavoriteButton({ exercise, on }: { exercise: Exercise; on: boolean }) {
   const db = useDb();
@@ -138,6 +142,7 @@ export function ExerciseDetail() {
   const settings = useSettings();
   const [dialog, setDialog] = useState<'edit' | 'delete' | 'video' | null>(null);
   const [playing, setPlaying] = useState(false);
+  const records = useLiveQuery(async () => bests((await exerciseHistory(db, id)).map((h) => h.set)), [db, id]);
   if (!library || !settings) return null;
 
   const exercise = library.get(id);
@@ -159,8 +164,29 @@ export function ExerciseDetail() {
       </section>
       <section className="stack">
         <h2>Muscles</h2>
+        {exercise.primary.length > 0 && (
+          <BodyMap figure={settings.bodyFigure} label={`Muscles trained by ${exercise.name}`}
+            shades={{ ...Object.fromEntries(exercise.secondary.map((m) => [m, 1])), ...Object.fromEntries(exercise.primary.map((m) => [m, 3])) }}
+            legend={[[3, 'Main'], [1, 'Also works']]} />
+        )}
         <p><span className="muted">Main: </span>{muscleNames(exercise.primary) || 'None chosen'}</p>
         {exercise.secondary.length > 0 && <p><span className="muted">Also works: </span>{muscleNames(exercise.secondary)}</p>}
+      </section>
+      <section className="stack">
+        <h2>Your records</h2>
+        {records && Object.keys(records).length > 0 ? (
+          <dl className="facts">
+            {(Object.keys(RECORD_NAMES) as RecordKind[]).filter((k) => records[k]).map((k) => (
+              <div key={k}>
+                <dt>{RECORD_NAMES[k]}</dt>
+                <dd>
+                  <strong>{records[k]!.value} {{ weight: 'kg', oneRepMax: 'kg', reps: 'reps', time: 's' }[k]}</strong>
+                  <span className="small muted">{describeSet(records[k]!.set)}, {new Date(records[k]!.set.completed_at!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : <p className="muted">Complete a set of this exercise and your records appear here.</p>}
       </section>
       <section className="stack">
         <h2>Video</h2>

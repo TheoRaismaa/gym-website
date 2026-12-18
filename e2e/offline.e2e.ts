@@ -10,7 +10,7 @@ async function check(page: Page, name: string) {
   expect(overflow, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => `${name}: ${v.id} ${v.nodes.map((n) => n.target).join(' | ')}`)).toEqual([]);
-  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-${name}.png` });
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-${name}.png`, fullPage: true });
 }
 
 const dock = (page: Page) => page.getByRole('complementary', { name: 'Current set' });
@@ -44,10 +44,15 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await check(page, '3-exercises');
   await page.goto('/#/exercises/cable-lateral-raise');
   await expect(page.getByRole('link', { name: 'Search TikTok' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Muscles trained by Cable lateral raise/ })).toHaveCount(2);
   await check(page, '4-exercise');
   await page.goto('/#/routines/starter-ul-u1');
   await expect(page.getByText('Suggestion').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Muscles in this routine' })).toBeVisible();
   await check(page, '5-routine');
+  await page.goto('/#/routines');
+  await expect(page.getByRole('heading', { name: 'Muscles in the full rotation' })).toBeVisible();
+  await check(page, '5b-rotation');
 
   // Offline from here. A full reload proves the app itself opens without a connection.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -81,6 +86,28 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(page.getByText(/^Offline, \d+ changes saved here/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Lower 1' })).toBeVisible();
 
+  // The muscle map works offline too. Two bench press sets: chest 2, triceps 1.
+  await page.getByRole('navigation').getByRole('link', { name: 'Muscles' }).click();
+  const choose = async (name: string) => {
+    await page.getByRole('radio', { name }).click();
+    await expect(page.getByRole('radio', { name })).toBeChecked(); // saved first, then shown
+  };
+  const muscle = (p: Page, name: string) => p.getByRole('listitem').filter({ has: p.getByText(name, { exact: true }) });
+  await expect(muscle(page, 'Chest')).toContainText('2 sets');
+  await expect(muscle(page, 'Triceps')).toContainText('1 set');
+  await expect(muscle(page, 'Quads')).toContainText('0 sets');
+  await check(page, '7-muscles');
+  await choose('Woman');
+  await check(page, '8-muscles-woman');
+  await choose('Custom');
+  await expect(muscle(page, 'Chest')).toContainText('2 sets');
+  await choose('Recovery');
+  await expect(muscle(page, 'Chest')).toContainText(/About \d+%/);
+  await check(page, '9-recovery');
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await check(page, '10-settings');
+  await page.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
+
   await context.setOffline(false);
   await expect(page.getByText('Synced', { exact: true })).toBeVisible();
 
@@ -103,5 +130,23 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(computer.getByText('Last 62.5 kg × 6')).toBeVisible();
   await expect(computer.getByText('Last 62.5 kg × 7')).toBeVisible();
   await expect(computer.getByLabel('Weight in kg')).toHaveValue('62.5');
+
+  // The suggestion is offered, fills in on request, and can still be overridden.
+  await expect(computer.getByText('Aim for: 62.5 kg × 7, 8, 8')).toBeVisible();
+  await computer.getByRole('button', { name: 'Use suggestion for Bench press' }).click();
+  await expect(computer.getByText('Filled in')).toBeVisible();
+  await expect(computer.getByLabel('Reps', { exact: true })).toHaveValue('7');
+  await computer.getByLabel('Weight in kg').fill('65');
+  await computer.getByRole('button', { name: 'Complete set' }).click();
+  await expect(computer.getByText(/Record: heaviest weight/)).toBeVisible();
+  await check(computer, '11-records');
+  // A short workout fits on the screen, without empty space to scroll through.
+  expect(await computer.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+
+  // The other device's workout is in this one's muscle map, together with the new set, and so is the chosen figure.
+  await computer.goto('/#/muscles');
+  await expect(muscle(computer, 'Chest')).toContainText('3 sets');
+  await expect(computer.getByRole('radio', { name: 'Woman' })).toBeChecked();
+  await check(computer, '12-muscles-computer');
   await other.close();
 });

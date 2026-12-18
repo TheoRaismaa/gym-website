@@ -18,7 +18,7 @@ export default defineConfig({
       // "prompt": a new version waits until the user accepts it, so it never interrupts a workout.
       registerType: 'prompt',
       includeAssets: ['icon-180.png'],
-      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,svg}'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,svg,txt}'] },
       manifest: {
         name: APP_NAME,
         short_name: APP_NAME,

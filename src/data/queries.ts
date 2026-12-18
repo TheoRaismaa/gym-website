@@ -3,8 +3,10 @@ import { useMemo } from 'react';
 import { useDb } from '../app/session';
 import { CATALOG } from '../domain/catalog';
 import type { MuscleId } from '../domain/muscles';
+import { counts } from '../domain/records';
 import { byPosition } from '../domain/rotation';
 import { DEFAULT_SETTINGS, type CustomExerciseRow, type Exercise, type ExercisePrefRow, type UserSettings } from '../domain/types';
+import type { TrainedSet } from '../domain/volume';
 
 export const live = <T extends { deleted: boolean }>(rows: T[]) => rows.filter((r) => !r.deleted);
 
@@ -55,6 +57,23 @@ export function useSettings(): UserSettings | undefined {
 export function useRoutines() {
   const db = useDb();
   return useLiveQuery(async () => live(await db.rows('routines').toArray()).sort(byPosition), [db]);
+}
+
+/** Every completed set with its exercise and workout, including the workout in progress. */
+export function useTrainedSets(library: Library | undefined): TrainedSet[] | undefined {
+  const db = useDb();
+  return useLiveQuery(async () => {
+    if (!library) return undefined;
+    const workouts = new Set(live(await db.rows('workouts').toArray()).map((w) => w.id));
+    const entries = new Map(live(await db.rows('workout_exercises').toArray())
+      .filter((e) => workouts.has(e.workout_id)).map((e) => [e.id, e]));
+    // Sets without a completion time aren't in this index, so they are never read.
+    const sets = await db.rows('sets').where('completed_at').above('').toArray();
+    return sets.filter(counts).flatMap((set) => {
+      const entry = entries.get(set.workout_exercise_id);
+      return entry ? [{ set, exercise: library.get(entry.exercise_id), workoutId: entry.workout_id }] : [];
+    });
+  }, [db, library]);
 }
 
 export function useActiveWorkout() {
