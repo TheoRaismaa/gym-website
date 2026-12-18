@@ -1,4 +1,4 @@
-import { MUSCLE_IDS, type MuscleId } from './muscles';
+import { groupOf, MUSCLE_IDS, type MuscleId } from './muscles';
 import { counts } from './records';
 import type { Exercise, SetRow } from './types';
 
@@ -44,6 +44,29 @@ export function plannedSetsPerMuscle(lines: { exercise: Exercise; sets: number }
   const total = empty();
   for (const { exercise, sets } of lines) add(total, exercise, sets, values);
   return total;
+}
+
+export interface ExerciseSets {
+  exercise: Exercise;
+  sets: number;
+}
+
+/** Completed working sets of each exercise in a period. */
+export const setsPerExercise = (trained: TrainedSet[], from = -Infinity, to = Infinity): ExerciseSets[] =>
+  trained
+    .filter(({ set }) => counts(set) && Date.parse(set.completed_at!) >= from && Date.parse(set.completed_at!) < to)
+    .map(({ exercise }) => ({ exercise, sets: 1 }));
+
+/** Adds up the sets of each exercise and sorts them under their muscle group, most sets first. */
+export function groupExercises(items: ExerciseSets[]): Map<string, ExerciseSets[]> {
+  const total = new Map<string, ExerciseSets>();
+  for (const { exercise, sets } of items) total.set(exercise.id, { exercise, sets: (total.get(exercise.id)?.sets ?? 0) + sets });
+  const groups = new Map<string, ExerciseSets[]>();
+  for (const item of [...total.values()].sort((a, b) => b.sets - a.sets || a.exercise.name.localeCompare(b.exercise.name))) {
+    const name = groupOf(item.exercise.primary);
+    groups.set(name, [...(groups.get(name) ?? []), item]);
+  }
+  return groups;
 }
 
 export type Level = 'none' | 'low' | 'enough';

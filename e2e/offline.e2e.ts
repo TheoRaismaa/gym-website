@@ -94,6 +94,23 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(page.getByText('Suggestion').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Muscles in this routine' })).toBeVisible();
   await check(page, '5-routine');
+  // An exercise opens in a panel, where its sets and place in the workout can be changed.
+  const bench = page.getByRole('region', { name: 'Chest' }).getByRole('button', { name: 'Change Bench press' });
+  await bench.click();
+  await page.getByRole('dialog').getByLabel('Sets').fill('5');
+  await page.getByRole('dialog').getByRole('button', { name: 'Move Bench press down' }).click();
+  await expect(page.getByText('Number 2 of 7 in the workout')).toBeVisible();
+  await check(page, '5a-routine-exercise');
+  await page.getByRole('dialog').getByLabel('Lowest reps').fill('5');
+  await page.keyboard.press('Escape');
+  await expect(bench).toContainText('5 sets of 5–10 reps'); // what was still being typed is saved too
+  await bench.click();
+  await page.getByRole('dialog').getByLabel('Sets').fill('4');
+  await page.getByRole('dialog').getByLabel('Lowest reps').fill('6');
+  await page.getByRole('dialog').getByRole('button', { name: 'Move Bench press up' }).click();
+  await expect(page.getByText('Number 1 of 7 in the workout')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(bench).toContainText('4 sets of 6–10 reps');
   await page.goto('/#/routines');
   await expect(page.getByRole('heading', { name: 'Muscles in the full rotation' })).toBeVisible();
   await check(page, '5b-rotation');
@@ -158,8 +175,9 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await check(page, '7-muscles');
   for (const figure of ['Woman', 'Man', 'Woman']) await choose(figure);
   await check(page, '8-muscles-woman');
+  await expect(page.getByRole('region', { name: 'Chest' }).getByRole('link', { name: /^Bench press/ })).toContainText('2 sets');
   await choose('Custom');
-  await expect(muscle(page, 'Chest')).toContainText('2 sets');
+  await expect(muscle(page, 'Chest')).toContainText('1 a week'); // two weeks by default
   await choose('Recovery');
   await expect(muscle(page, 'Chest')).toContainText(/About \d+%/);
   await check(page, '9-recovery');

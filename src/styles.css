@@ -159,7 +159,7 @@ textarea { min-height: 110px; resize: vertical; }
 .swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; }
 
 /* ---------- routine editor ---------- */
-.line { display: grid; gap: 12px; padding: 14px 0; }
+.order { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--field); color: var(--muted); font-size: 0.875rem; font-weight: 620; }
 .targets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 
 /* ---------- workout ---------- */
@@ -272,8 +272,14 @@ dialog::backdrop { background: rgb(0 0 0 / 0.7); }
 .muscle.row { display: flex; }
 .bar { height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 0 3px 3px 0; }
-.try { display: flex; flex-wrap: wrap; gap: 0 14px; }
-.try > * { padding: 4px 0; }
+/* A muscle group: the title, its muscles on one line each, then its exercises. */
+.group { display: grid; gap: 10px; margin-top: 18px; }
+.group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.group h3 { font-size: 1.375rem; font-weight: 740; font-stretch: 112%; letter-spacing: -0.01em; }
+.meters { display: grid; gap: 4px; }
+.meter { display: grid; grid-template-columns: 6.5rem 1fr 4.75rem; align-items: center; gap: 12px; font-size: 0.875rem; color: var(--muted); }
+.list-link.slim { min-height: var(--tap); padding-block: 6px; }
+.list-link.idea { color: var(--muted); }
 .block { display: block; }
 .right { text-align: right; }
 

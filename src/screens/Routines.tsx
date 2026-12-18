@@ -5,9 +5,10 @@ import { useDb } from '../app/session';
 import { addStarterPlan, duplicateRoutine, move, removeAllRoutines } from '../data/actions';
 import { newId, patch, remove, save } from '../data/db';
 import { live, useLibrary, useRoutines, useSettings } from '../data/queries';
+import { groupOf } from '../domain/muscles';
 import { byPosition } from '../domain/rotation';
 import { STARTER_PLANS } from '../domain/starters';
-import type { RoutineExerciseRow } from '../domain/types';
+import type { Exercise, RoutineExerciseRow } from '../domain/types';
 import { plannedSetsPerMuscle } from '../domain/volume';
 import { Coverage, RoutineMuscles } from '../ui/Coverage';
 import { ExercisePicker, muscleNames } from '../ui/ExerciseList';
@@ -71,7 +72,7 @@ export function Routines() {
               <p className="muted">Planned sets if you finish the whole rotation once a week, against your target of {settings.weeklySetTarget}. Finish it twice and the sets double.</p>
               <Coverage days={7} settings={settings} library={library} label="Planned sets per muscle"
                 sets={plannedSetsPerMuscle(planned.map((l) => ({ exercise: library.get(l.exercise_id), sets: l.target_sets })), settings)}
-                planned={new Set(planned.map((l) => l.exercise_id))} />
+                exercises={planned.map((l) => ({ exercise: library.get(l.exercise_id), sets: l.target_sets }))} />
             </section>
           )}
         </>
@@ -124,6 +125,7 @@ export function RoutineEdit() {
     [db, id],
   );
   const [picking, setPicking] = useState<RoutineExerciseRow | 'new' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState<string | null>(null);
   if (!library || !settings || routine === undefined || !lines) return null;
@@ -132,6 +134,9 @@ export function RoutineEdit() {
   }
 
   const edit = (line: RoutineExerciseRow, fields: Partial<RoutineExerciseRow>) => void patch(db, 'routine_exercises', line.id, fields);
+  // The group you start with comes first.
+  const groups = [...new Set(lines.map((l) => groupOf(library.get(l.exercise_id).primary)))];
+  const opened = lines.findIndex((l) => l.id === open);
 
   return (
     <div className="page">
@@ -153,50 +158,32 @@ export function RoutineEdit() {
       <section className="stack">
         <h2>Exercises</h2>
         {lines.length ? (
-          <ul className="list">
-            {lines.map((line, i) => {
-              const exercise = library.get(line.exercise_id);
-              const unit = exercise.tracking === 'time' ? 'seconds' : 'reps';
-              return (
-                <li key={line.id} className="line">
-                  <div className="row">
-                    <div className="grow">
-                      <Link to={`/exercises/${exercise.id}`}><strong>{exercise.name}</strong></Link>
-                      <p className="small muted">{muscleNames(exercise.primary)}</p>
-                    </div>
-                    <button className="icon-btn" aria-label={`Move ${exercise.name} up`} disabled={i === 0}
-                      onClick={() => void move(db, 'routine_exercises', lines, i, -1)}><Icon name="up" /></button>
-                    <button className="icon-btn" aria-label={`Move ${exercise.name} down`} disabled={i === lines.length - 1}
-                      onClick={() => void move(db, 'routine_exercises', lines, i, 1)}><Icon name="down" /></button>
-                  </div>
-                  {/* Moving one end of the range past the other takes the other along, so it is always valid. */}
-                  <div className="targets">
-                    <label className="field">Sets
-                      <NumberInput min={1} max={20} value={line.target_sets} onValue={(v) => v && edit(line, { target_sets: v })} />
-                    </label>
-                    <label className="field">Lowest {unit}
-                      <NumberInput min={1} max={3600} value={line.rep_min} commitOnBlur
-                        onValue={(v) => v && edit(line, { rep_min: v, rep_max: Math.max(v, line.rep_max) })} />
-                    </label>
-                    <label className="field">Highest {unit}
-                      <NumberInput min={1} max={3600} value={line.rep_max} commitOnBlur
-                        onValue={(v) => v && edit(line, { rep_max: v, rep_min: Math.min(v, line.rep_min) })} />
-                    </label>
-                  </div>
-                  <div className="row wrap">
-                    {line.suggested && (
-                      <>
-                        <span className="tag">Suggestion</span>
-                        <button className="btn quiet" aria-label={`Keep ${exercise.name}`} onClick={() => edit(line, { suggested: false })}>Keep</button>
-                      </>
-                    )}
-                    <button className="btn quiet" aria-label={`Swap ${exercise.name}`} onClick={() => setPicking(line)}>Swap</button>
-                    <button className="btn quiet" aria-label={`Remove ${exercise.name}`} onClick={() => void remove(db, 'routine_exercises', line.id)}>Remove</button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <p className="small muted">The numbers show the order in your workout. Tap an exercise to change it.</p>
+            {groups.map((group) => (
+              <section key={group} className="group" aria-label={group}>
+                <h3>{group}</h3>
+                <ul className="list">
+                  {lines.map((line, i) => {
+                    const exercise = library.get(line.exercise_id);
+                    return groupOf(exercise.primary) === group && (
+                      <li key={line.id}>
+                        <button className="list-link" aria-label={`Change ${exercise.name}`} aria-describedby={`line-${line.id}`} onClick={() => setOpen(line.id)}>
+                          <span className="order">{i + 1}</span>
+                          <span className="grow">
+                            <strong>{exercise.name}</strong>
+                            <span className="small muted" id={`line-${line.id}`}>{describeLine(line, exercise)}</span>
+                          </span>
+                          {line.suggested && <span className="tag">Suggestion</span>}
+                          <Icon name="next" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </>
         ) : (
           <p className="empty muted">No exercises yet. Add the first one.</p>
         )}
@@ -213,6 +200,12 @@ export function RoutineEdit() {
         <button className="btn" onClick={async () => void navigate(`/routines/${await duplicateRoutine(db, routine)}`)}>Duplicate routine</button>
         <button className="btn danger" onClick={() => setDeleting(true)}>Delete routine</button>
       </div>
+      {opened >= 0 && (
+        <LineSheet line={lines[opened]} exercise={library.get(lines[opened].exercise_id)} index={opened} count={lines.length}
+          onEdit={(fields) => edit(lines[opened], fields)} onMove={(by) => void move(db, 'routine_exercises', lines, opened, by)}
+          onSwap={() => { setPicking(lines[opened]); setOpen(null); }} onClose={() => setOpen(null)}
+          onRemove={() => { void remove(db, 'routine_exercises', lines[opened].id); setOpen(null); }} />
+      )}
       {picking && (
         <ExercisePicker title={picking === 'new' ? 'Add exercise' : 'Swap exercise'} library={library} onClose={() => setPicking(null)}
           onPick={(exercise) => {
@@ -233,5 +226,54 @@ export function RoutineEdit() {
           onClose={() => setDeleting(false)} onConfirm={async () => { await remove(db, 'routines', id); void navigate('/routines'); }} />
       )}
     </div>
+  );
+}
+
+const describeLine = (line: RoutineExerciseRow, exercise: Exercise) => {
+  const range = line.rep_min === line.rep_max ? `${line.rep_min}` : `${line.rep_min}–${line.rep_max}`;
+  return `${line.target_sets} ${line.target_sets === 1 ? 'set' : 'sets'} of ${range} ${exercise.tracking === 'time' ? 'seconds' : 'reps'}`;
+};
+
+/** Everything that can be changed about one exercise in a routine. Changes are saved right away. */
+function LineSheet({ line, exercise, index, count, onEdit, onMove, onSwap, onRemove, onClose }: {
+  line: RoutineExerciseRow; exercise: Exercise; index: number; count: number;
+  onEdit: (fields: Partial<RoutineExerciseRow>) => void; onMove: (by: -1 | 1) => void;
+  onSwap: () => void; onRemove: () => void; onClose: () => void;
+}) {
+  const unit = exercise.tracking === 'time' ? 'seconds' : 'reps';
+  return (
+    <Sheet title={exercise.name} onClose={onClose}>
+      <p className="small muted">{muscleNames(exercise.primary)}</p>
+      {/* Moving one end of the range past the other takes the other along, so it is always valid. */}
+      <div className="targets">
+        <label className="field">Sets
+          <NumberInput min={1} max={20} value={line.target_sets} onValue={(v) => v && onEdit({ target_sets: v })} />
+        </label>
+        <label className="field">Lowest {unit}
+          <NumberInput min={1} max={3600} value={line.rep_min} commitOnBlur
+            onValue={(v) => v && onEdit({ rep_min: v, rep_max: Math.max(v, line.rep_max) })} />
+        </label>
+        <label className="field">Highest {unit}
+          <NumberInput min={1} max={3600} value={line.rep_max} commitOnBlur
+            onValue={(v) => v && onEdit({ rep_max: v, rep_min: Math.min(v, line.rep_min) })} />
+        </label>
+      </div>
+      <div className="row">
+        <span className="grow" role="status">Number {index + 1} of {count} in the workout</span>
+        <button className="icon-btn" aria-label={`Move ${exercise.name} up`} disabled={index === 0} onClick={() => onMove(-1)}><Icon name="up" /></button>
+        <button className="icon-btn" aria-label={`Move ${exercise.name} down`} disabled={index === count - 1} onClick={() => onMove(1)}><Icon name="down" /></button>
+      </div>
+      {line.suggested && (
+        <div className="row">
+          <span className="grow small muted">Suggested to fill a gap in the plan.</span>
+          <button className="btn" onClick={() => onEdit({ suggested: false })}>Keep it</button>
+        </div>
+      )}
+      <div className="stack">
+        <button className="btn" onClick={onSwap}>Swap for another exercise</button>
+        <Link className="btn" to={`/exercises/${exercise.id}`}>Instructions and video</Link>
+        <button className="btn danger" onClick={onRemove}>Remove from routine</button>
+      </div>
+    </Sheet>
   );
 }

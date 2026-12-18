@@ -11,7 +11,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   }, []);
   return (
     <dialog ref={ref} aria-label={title}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onCancel={(e) => {
+        e.preventDefault();
+        // A number that is still being typed is saved when its field loses focus.
+        (document.activeElement as HTMLElement | null)?.blur();
+        onClose();
+      }}
       onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet">
         <div className="page-head">

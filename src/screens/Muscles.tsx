@@ -6,12 +6,10 @@ import { useLibrary, useSettings, useTrainedSets } from '../data/queries';
 import { dayOf, midnight } from '../domain/dates';
 import { MUSCLES, MUSCLE_IDS } from '../domain/muscles';
 import type { UserSettings } from '../domain/types';
-import { DAY, recovery, setsPerMuscle, type TrainedSet } from '../domain/volume';
+import { DAY, recovery, setsPerExercise, setsPerMuscle, type TrainedSet } from '../domain/volume';
 import { BodyMap, sharedNote, type Shade } from '../ui/BodyMap';
 import { Choice } from '../ui/Choice';
 import { Coverage } from '../ui/Coverage';
-
-const NONE = new Set<string>();
 
 export function Muscles() {
   const db = useDb();
@@ -56,7 +54,7 @@ export function Muscles() {
               Completed working sets. A set counts {settings.primaryValue} for a main muscle and {settings.secondaryValue} for a helping one.
               The target is {settings.weeklySetTarget} sets a week. <Link to="/settings">Change this</Link>
             </p>
-            <Coverage sets={sets} days={days} settings={settings} library={library} planned={NONE} label="Sets per muscle" />
+            <Coverage sets={sets} exercises={setsPerExercise(trained, start, end)} days={days} settings={settings} library={library} label="Sets per muscle" />
           </>
         )}
     </div>

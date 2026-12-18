@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../src/domain/catalog';
 import { suggest, type Target } from '../src/domain/progression';
 import { bests, oneRepMax, recordsBroken } from '../src/domain/records';
+import { MUSCLE_GROUPS, MUSCLE_IDS } from '../src/domain/muscles';
 import type { SetRow } from '../src/domain/types';
-import { DAY, exercisesFor, level, plannedSetsPerMuscle, recovery, setsPerMuscle, type TrainedSet } from '../src/domain/volume';
+import { DAY, exercisesFor, groupExercises, level, plannedSetsPerMuscle, recovery, setsPerMuscle, type TrainedSet } from '../src/domain/volume';
 
 const NOON = Date.parse('2026-03-10T12:00:00Z');
 let n = 0;
@@ -114,6 +115,16 @@ describe('muscle sets', () => {
     expect(level(10, 7, 10)).toBe('enough');
     expect(level(10, 30, 10)).toBe('low');
     expect(level(43, 30, 10)).toBe('enough');
+  });
+  it('puts every muscle in one group, and lists an exercise once, under its first main muscle', () => {
+    expect(MUSCLE_GROUPS.flatMap((g) => g.muscles).sort()).toEqual([...MUSCLE_IDS].sort());
+    const groups = groupExercises([
+      { exercise: exercise('pec-fly'), sets: 3 }, { exercise: exercise('bench-press'), sets: 3 }, { exercise: exercise('hip-thrust'), sets: 3 },
+      { exercise: exercise('bench-press'), sets: 2 }, { exercise: { ...exercise('pec-fly'), id: 'odd', primary: [] }, sets: 1 },
+    ]);
+    expect([...groups].map(([name, items]) => [name, items.map((i) => [i.exercise.id, i.sets])])).toEqual([
+      ['Chest', [['bench-press', 5], ['pec-fly', 3]]], ['Legs', [['hip-thrust', 3]]], ['Other', [['odd', 1]]],
+    ]);
   });
   it('suggests favorites first and skips exercises already planned', () => {
     const found = exercisesFor('chest', CATALOG, (id) => id === 'pec-fly', new Set(['bench-press']));

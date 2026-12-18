@@ -24,6 +24,20 @@ export const MUSCLES = {
 export type MuscleId = keyof typeof MUSCLES;
 export const MUSCLE_IDS = Object.keys(MUSCLES) as MuscleId[];
 
+/** The titles exercises are listed under. Every muscle is in exactly one group. */
+export const MUSCLE_GROUPS: { name: string; muscles: readonly MuscleId[] }[] = [
+  { name: 'Chest', muscles: ['chest'] },
+  { name: 'Back', muscles: ['lats', 'upperBack', 'traps', 'lowerBack'] },
+  { name: 'Shoulders', muscles: ['frontDelts', 'sideDelts', 'rearDelts'] },
+  { name: 'Arms', muscles: ['biceps', 'triceps', 'forearms'] },
+  { name: 'Legs', muscles: ['quads', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'] },
+  { name: 'Core', muscles: ['abs', 'obliques'] },
+];
+
+/** The group of the first main muscle, so an exercise is only ever listed once. */
+export const groupOf = (primary: readonly MuscleId[]) =>
+  MUSCLE_GROUPS.find((g) => g.muscles.includes(primary[0]))?.name ?? 'Other';
+
 export const EQUIPMENT = {
   barbell: 'Barbell',
   dumbbell: 'Dumbbell',
