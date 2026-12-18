@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG, CORE_IDS, tiktokSearchUrl } from '../src/domain/catalog';
+import { CATALOG, CORE_IDS, tiktokAppSearchUrl, tiktokSearchUrl } from '../src/domain/catalog';
 import { nextRoutine } from '../src/domain/rotation';
 import { STARTER_PLANS } from '../src/domain/starters';
 import type { RoutineRow, WorkoutRow } from '../src/domain/types';
@@ -54,4 +54,6 @@ describe('video links', () => {
     expect(tiktokPlayerUrl('https://eviltiktok.com/@a/video/123')).toBeNull();
   });
   it('falls back to a search', () => expect(tiktokSearchUrl('Hip thrust')).toContain('search?q=Hip%20thrust'));
+  it('keeps special characters in a name inside the search', () =>
+    expect(tiktokAppSearchUrl('Dips & rows')).toBe('snssdk1233://search?keyword=Dips%20%26%20rows%20exercise%20form'));
 });

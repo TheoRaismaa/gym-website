@@ -87,7 +87,10 @@ test('logs a workout offline and shows it on another device', async ({ page, con
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   await check(page, '3-exercises');
   await page.goto('/#/exercises/cable-lateral-raise');
-  await expect(page.getByRole('link', { name: 'Search TikTok' })).toBeVisible();
+  // Phones search in the TikTok app, with the web as a second choice. Computers only have the web.
+  const phone = await page.evaluate(() => /iPhone|Android/.test(navigator.userAgent));
+  await expect(page.getByRole('link', { name: 'Search TikTok' })).toHaveAttribute('href', phone ? /^snssdk1233:/ : /^https:/);
+  await expect(page.getByRole('link', { name: 'Search on the web' })).toHaveCount(phone ? 1 : 0);
   await expect(page.getByRole('img', { name: /Muscles trained by Cable lateral raise/ })).toHaveCount(2);
   await check(page, '4-exercise');
   await page.goto('/#/routines/starter-ul-u1');

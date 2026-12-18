@@ -5,7 +5,7 @@ import { useDb } from '../app/session';
 import { exerciseHistory, savePref } from '../data/actions';
 import { newId, remove, save } from '../data/db';
 import { useLibrary, useSettings, weightStep } from '../data/queries';
-import { tiktokSearchUrl } from '../domain/catalog';
+import { tiktokAppSearchUrl, tiktokSearchUrl } from '../domain/catalog';
 import { EQUIPMENT, MUSCLES, MUSCLE_IDS, type EquipmentId, type MuscleId } from '../domain/muscles';
 import { bests, RECORD_NAMES, type RecordKind } from '../domain/records';
 import type { Exercise } from '../domain/types';
@@ -26,6 +26,9 @@ function FavoriteButton({ exercise, on }: { exercise: Exercise; on: boolean }) {
     </button>
   );
 }
+
+/** Phones and tablets can have the TikTok app. An iPad calls itself a Mac, but has a touch screen. */
+const onPhone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export function Exercises() {
   const library = useLibrary();
@@ -196,8 +199,9 @@ export function ExerciseDetail() {
         )}
         <div className="row wrap">
           {player && !playing && <button className="btn" onClick={() => setPlaying(true)}>Play here</button>}
+          {!pref?.video_url && onPhone && <a className="btn" href={tiktokAppSearchUrl(exercise.name)}>Search TikTok</a>}
           <a className="btn" target="_blank" rel="noopener noreferrer" href={pref?.video_url ?? tiktokSearchUrl(exercise.name)}>
-            {pref?.video_url ? 'Open video' : 'Search TikTok'}
+            {pref?.video_url ? 'Open video' : onPhone ? 'Search on the web' : 'Search TikTok'}
           </a>
           <button className="btn" onClick={() => setDialog('video')}>{pref?.video_url ? 'Change video' : 'Add a video link'}</button>
         </div>

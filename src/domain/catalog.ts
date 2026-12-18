@@ -234,3 +234,10 @@ export const CORE_IDS = [
 /** Always a search, never a guessed video address. */
 export const tiktokSearchUrl = (name: string) =>
   `https://www.tiktok.com/search?q=${encodeURIComponent(`${name} exercise form`)}`;
+
+/**
+ * The same search in the TikTok app. TikTok's web search links never open the app, so this uses the app's own link type.
+ * The search part isn't documented by TikTok and could stop working. Without the app, the link does nothing.
+ */
+export const tiktokAppSearchUrl = (name: string) =>
+  `snssdk1233://search?keyword=${encodeURIComponent(`${name} exercise form`)}`;
