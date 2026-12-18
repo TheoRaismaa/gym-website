@@ -19,3 +19,9 @@ ironlog-*
 supabase/.temp/
 supabase/.branches/
 .DS_Store
+
+# Local test tools: only the scripts are shared
+local-tools/shots/
+local-tools/stack/dist/
+local-tools/**/*.key
+local-tools/**/*.log
