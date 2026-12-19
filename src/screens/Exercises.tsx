@@ -2,9 +2,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useDb } from '../app/session';
-import { exerciseHistory, savePref } from '../data/actions';
-import { newId, remove, save } from '../data/db';
-import { useLibrary, useSettings, weightStep } from '../data/queries';
+import { deleteExercise, exerciseHistory, restoreExercise, saveExercise, savePref } from '../data/actions';
+import { newId } from '../data/db';
+import { useLibrary, useSettings, weightStep, type Library } from '../data/queries';
 import { tiktokAppSearchUrl, tiktokSearchUrl, webSearchUrl } from '../domain/catalog';
 import { EQUIPMENT, MUSCLES, MUSCLE_IDS, type EquipmentId, type MuscleId } from '../domain/muscles';
 import { bests, RECORD_NAMES, type RecordKind } from '../domain/records';
@@ -33,6 +33,7 @@ const onPhone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.
 export function Exercises() {
   const library = useLibrary();
   const [creating, setCreating] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   if (!library) return null;
   return (
     <div className="page">
@@ -51,8 +52,30 @@ export function Exercises() {
           <FavoriteButton exercise={e} on={!!library.pref(e.id)?.favorite} />
         </div>
       )} />
+      {library.deleted.length > 0 && (
+        <button className="btn quiet start" onClick={() => setRestoring(true)}>Deleted exercises ({library.deleted.length})</button>
+      )}
+      {restoring && <DeletedExercises library={library} onClose={() => setRestoring(false)} />}
       {creating && <ExerciseForm onClose={() => setCreating(false)} />}
     </div>
+  );
+}
+
+function DeletedExercises({ library, onClose }: { library: Library; onClose: () => void }) {
+  const db = useDb();
+  return (
+    <Sheet title="Deleted exercises" onClose={onClose}>
+      {library.deleted.length ? (
+        <ul className="list">
+          {library.deleted.map((e) => (
+            <li key={e.id} className="list-link">
+              <span className="grow"><strong>{e.name}</strong><span className="small muted">{muscleNames(e.primary)} · {EQUIPMENT[e.equipment]}</span></span>
+              <button className="btn" aria-label={`Restore ${e.name}`} onClick={() => void restoreExercise(db, e)}>Restore</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">Everything is back in your library.</p>}
+    </Sheet>
   );
 }
 
@@ -87,19 +110,16 @@ function ExerciseForm({ exercise, onClose }: { exercise?: Exercise; onClose: () 
     if (!name) return setError('Give the exercise a name.');
     if (!primary.length) return setError('Choose at least one main muscle, so it counts in your muscle map.');
     const id = exercise?.id ?? newId();
-    const existing = await db.rows('custom_exercises').get(id);
-    await save(db, 'custom_exercises', {
+    await saveExercise(db, {
       id,
       name,
       equipment: form.get('equipment') as EquipmentId,
-      primary_muscles: primary,
-      secondary_muscles: secondary.filter((m) => !primary.includes(m)),
+      primary,
+      secondary: secondary.filter((m) => !primary.includes(m)),
       instructions: String(form.get('instructions')).split('\n').map((s) => s.trim()).filter(Boolean),
       tracking: form.get('tracking') as Exercise['tracking'],
-      load_type: form.get('load') as Exercise['loadType'],
-      progression_group: existing?.progression_group ?? null,
-      progression_level: existing?.progression_level ?? null,
-    });
+      loadType: form.get('load') as Exercise['loadType'],
+    }, exercise);
     onClose();
     if (!exercise) void navigate(`/exercises/${id}`);
   }
@@ -117,6 +137,7 @@ function ExerciseForm({ exercise, onClose }: { exercise?: Exercise; onClose: () 
           <select name="load" defaultValue={exercise?.loadType ?? 'external'}>
             <option value="external">Log the weight used</option>
             <option value="bodyweight">Bodyweight only</option>
+            <option value="added">Bodyweight, plus weight when you add it</option>
           </select>
         </label>
         <label className="field">What you count
@@ -226,7 +247,13 @@ export function ExerciseDetail() {
           </label>
         </div>
       </section>
-      {exercise.custom && (
+      {library.deleted.some((e) => e.id === id) && (
+        <div className="row wrap">
+          <span className="grow muted">You deleted this exercise.</span>
+          <button className="btn" onClick={() => void restoreExercise(db, exercise)}>Restore exercise</button>
+        </div>
+      )}
+      {library.list.some((e) => e.id === id) && (
         <div className="row wrap">
           <button className="btn" onClick={() => setDialog('edit')}>Edit exercise</button>
           <button className="btn danger" onClick={() => setDialog('delete')}>Delete exercise</button>
@@ -234,9 +261,9 @@ export function ExerciseDetail() {
       )}
       {dialog === 'edit' && <ExerciseForm exercise={exercise} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && (
-        <Confirm title={`Delete ${exercise.name}?`} text="It disappears from your library. Workouts you already logged keep it."
+        <Confirm title={`Delete ${exercise.name}?`} text="It disappears from your library. Routines and workouts that already have it keep it. You can restore it at the bottom of Exercises."
           action="Delete exercise" onClose={() => setDialog(null)}
-          onConfirm={async () => { await remove(db, 'custom_exercises', id); void navigate('/exercises'); }} />
+          onConfirm={async () => { await deleteExercise(db, exercise); void navigate('/exercises'); }} />
       )}
       {dialog === 'video' && (
         <VideoForm id={id} current={pref?.video_url ?? ''} onClose={() => { setPlaying(false); setDialog(null); }} />

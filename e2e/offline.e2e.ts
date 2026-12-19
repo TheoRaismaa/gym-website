@@ -94,6 +94,71 @@ test('logs a workout offline and shows it on another device', async ({ page, con
     .toHaveAttribute('href', 'https://www.google.com/search?q=Cable%20lateral%20raise%20exercise%20form');
   await expect(page.getByRole('img', { name: /Muscles trained by Cable lateral raise/ })).toHaveCount(2);
   await check(page, '4-exercise');
+  // Built-in exercises can be changed, deleted and brought back.
+  await page.goto('/#/exercises/pull-up');
+  await page.getByRole('button', { name: 'Edit exercise' }).click();
+  await page.getByRole('dialog').locator('select[name=load]').selectOption('added');
+  await page.getByRole('button', { name: 'Save exercise' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit exercise' }).click();
+  await expect(page.getByRole('dialog').locator('select[name=load]')).toHaveValue('added');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Delete exercise' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete exercise' }).click();
+  await expect(page.getByRole('heading', { name: 'Exercises', level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Pull-up/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Deleted exercises (1)' }).click();
+  await check(page, '4b-deleted');
+  await page.getByRole('button', { name: 'Restore Pull-up' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('link', { name: /^Pull-up/ })).toHaveCount(1);
+
+  // A made-up keyboard: the field being typed in stays in the part of the screen that is left.
+  if (project !== 'desktop-chromium') {
+    const keyboard = (height: number) => page.evaluate((h) => {
+      const view = window.visualViewport!;
+      delete (view as { height?: number }).height;
+      const full = view.height;
+      if (h) Object.defineProperty(view, 'height', { configurable: true, value: full - h });
+      view.dispatchEvent(new Event('resize'));
+    }, height);
+    const room = page.viewportSize()!.height - 320;
+    const inSight = async (field: ReturnType<Page['getByLabel']>) => {
+      await expect.poll(async () => {
+        const at = (await field.boundingBox())!;
+        return at.y >= 0 && at.y + Math.min(at.height, 60) <= room;
+      }).toBe(true);
+    };
+    await page.goto('/#/exercises/pull-up');
+    const rest = page.getByLabel('Rest after a set (seconds)');
+    await rest.focus();
+    await keyboard(320);
+    await inSight(rest);
+    await page.screenshot({ path: `test-results/shots/${project}-4c-keyboard-page.png` });
+    await keyboard(0);
+    await page.getByRole('button', { name: 'Edit exercise' }).click();
+    const steps = page.getByLabel('Instructions, one step per line');
+    await steps.focus();
+    await keyboard(320);
+    await inSight(steps);
+    await page.getByRole('dialog').locator('input[name=name]').focus(); // the next field, with the keyboard still open
+    await inSight(page.getByRole('dialog').locator('input[name=name]'));
+    await keyboard(0);
+    await page.keyboard.press('Escape');
+    await page.goto('/#/routines/starter-ul-u1');
+    await page.getByRole('button', { name: 'Add exercise' }).click();
+    const search = page.getByLabel('Search exercises');
+    await search.focus();
+    await keyboard(320);
+    const before = (await search.boundingBox())!.y;
+    await search.fill('plank');
+    await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(1);
+    expect((await search.boundingBox())!.y).toBe(before);
+    await inSight(search);
+    await page.screenshot({ path: `test-results/shots/${project}-4d-keyboard-search.png` });
+    await keyboard(0);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  }
   await page.goto('/#/routines/starter-ul-u1');
   await expect(page.getByText('Suggestion').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Muscles in this routine' })).toBeVisible();

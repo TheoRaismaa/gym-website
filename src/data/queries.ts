@@ -11,6 +11,9 @@ import type { TrainedSet } from '../domain/volume';
 
 export const live = <T extends { deleted: boolean }>(rows: T[]) => rows.filter((r) => !r.deleted);
 
+const BUILT_IN = new Set(CATALOG.map((e) => e.id));
+
+/** The person's own exercise, or their version of a built-in one, which then has the same id. */
 const fromCustom = (row: CustomExerciseRow): Exercise => ({
   id: row.id,
   name: row.name,
@@ -20,13 +23,15 @@ const fromCustom = (row: CustomExerciseRow): Exercise => ({
   instructions: row.instructions,
   tracking: row.tracking,
   loadType: row.load_type,
-  custom: true,
+  custom: !BUILT_IN.has(row.id),
 });
 
 export interface Library {
   /** Everything that can be picked, sorted by name. */
   list: Exercise[];
-  /** Also finds deleted custom exercises, so old workouts keep their names. */
+  /** Deleted exercises, which can be brought back. */
+  deleted: Exercise[];
+  /** Also finds deleted exercises, so routines and old workouts keep them. */
   get: (id: string) => Exercise;
   pref: (id: string) => ExercisePrefRow | undefined;
 }
@@ -39,8 +44,11 @@ export function useLibrary(): Library | undefined {
     if (!custom || !prefs) return undefined;
     const all = new Map([...CATALOG, ...custom.map(fromCustom)].map((e) => [e.id, e]));
     const byId = new Map(live(prefs).map((p) => [p.id, p]));
+    const gone = new Set(custom.filter((row) => row.deleted).map((row) => row.id));
+    const sorted = [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
     return {
-      list: [...CATALOG, ...live(custom).map(fromCustom)].sort((a, b) => a.name.localeCompare(b.name)),
+      list: sorted.filter((e) => !gone.has(e.id)),
+      deleted: sorted.filter((e) => gone.has(e.id)),
       get: (id) => all.get(id) ?? {
         id, name: 'Unknown exercise', equipment: 'other', primary: [], secondary: [],
         instructions: [], tracking: 'reps', loadType: 'external',

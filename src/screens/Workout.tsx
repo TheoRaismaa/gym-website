@@ -29,6 +29,7 @@ export function describeSet(set: SetRow) {
   const timed = set.duration_seconds !== null;
   const amount = timed ? `${set.duration_seconds} s` : `${set.reps ?? '–'}`;
   if (set.load_type === 'bodyweight') return timed ? amount : `${amount} reps`;
+  if (set.load_type === 'added') return set.weight_kg ? `+${set.weight_kg} kg × ${amount}` : timed ? amount : `${amount} reps`;
   return `${set.weight_kg ?? '–'} kg × ${amount}`;
 }
 
@@ -275,7 +276,7 @@ function SuggestionNote({ entry, step }: { entry: Entry; step: number }) {
 function Controls({ entry, set, step, onComplete }: { entry: Entry; set: SetRow; step: number; onComplete: () => void }) {
   const db = useDb();
   const change = (next: (stored: SetRow) => Partial<SetValues>) => void changeSet(db, set.id, next);
-  const timed = entry.exercise.tracking === 'time';
+  const timed = set.duration_seconds !== null;
   const weighted = set.load_type !== 'bodyweight';
   const amount = (timed ? set.duration_seconds : set.reps) ?? 0;
   const amountStep = timed ? 5 : 1;
@@ -286,7 +287,8 @@ function Controls({ entry, set, step, onComplete }: { entry: Entry; set: SetRow;
   });
   const addWeight = (by: number) => change((stored) => (
     { weight_kg: Math.min(2000, Math.round(Math.max(0, (stored.weight_kg ?? 0) + by) * 100) / 100) }));
-  const missing = weighted && set.weight_kg === null ? 'Enter the weight' : amount < 1 ? `Enter the ${timed ? 'seconds' : 'reps'}` : null;
+  const added = set.load_type === 'added';
+  const missing = weighted && !added && set.weight_kg === null ? 'Enter the weight' : amount < 1 ? `Enter the ${timed ? 'seconds' : 'reps'}` : null;
 
   return (
     <>
@@ -297,7 +299,7 @@ function Controls({ entry, set, step, onComplete }: { entry: Entry; set: SetRow;
       {/* New fields for every set. The button below stays the same one, so it keeps the keyboard focus. */}
       <div className="steppers" key={set.id}>
         {weighted && (
-          <Stepper label="Weight (kg)" less={() => addWeight(-step)} more={() => addWeight(step)}>
+          <Stepper label={added ? 'Added weight (kg)' : 'Weight (kg)'} less={() => addWeight(-step)} more={() => addWeight(step)}>
             <NumberInput decimal max={2000} aria-label="Weight in kg" placeholder="0" value={set.weight_kg} onValue={(v) => change(() => ({ weight_kg: v }))} />
           </Stepper>
         )}

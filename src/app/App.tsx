@@ -15,6 +15,7 @@ import { WorkoutDetail } from '../screens/WorkoutDetail';
 import { Icon } from '../ui/Icon';
 import { CrashScreen } from './CrashScreen';
 import { SyncBadge } from '../ui/SyncBadge';
+import { useKeyboardRoom } from './keyboard';
 import { useRestAlarm } from './restTimer';
 import { SessionProvider, useSession } from './session';
 
@@ -43,15 +44,7 @@ function Shell({ banner }: { banner: ReactNode }) {
     window.scrollTo(0, 0);
     main.current?.scrollTo(0, 0);
   }, [pathname]);
-  useEffect(() => {
-    // On a phone only <main> scrolls. iPhones move the whole page for the keyboard, and can leave it there.
-    const view = window.visualViewport;
-    const settle = () => {
-      if (matchMedia('(max-width: 899px)').matches && view!.scale === 1 && view!.height >= window.innerHeight - 1) window.scrollTo(0, 0);
-    };
-    view?.addEventListener('resize', settle);
-    return () => view?.removeEventListener('resize', settle);
-  }, []);
+  useKeyboardRoom();
   useRestAlarm();
   const { signOut } = useSession();
   const ready = useHasData();

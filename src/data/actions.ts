@@ -30,6 +30,53 @@ export const savePref = (db: GymDb, exerciseId: string, fields: Partial<Omit<Exe
   });
 });
 
+export const defaultRange = (tracking: Exercise['tracking']) =>
+  (tracking === 'time' ? { rep_min: 30, rep_max: 60 } : { rep_min: 8, rep_max: 12 });
+
+/** A built-in exercise that is changed or deleted is stored like an own one, under its built-in id. */
+async function storeExercise(db: GymDb, exercise: Exercise, deleted: boolean) {
+  const stored = await db.rows('custom_exercises').get(exercise.id);
+  await save(db, 'custom_exercises', {
+    id: exercise.id, name: exercise.name, equipment: exercise.equipment,
+    primary_muscles: exercise.primary, secondary_muscles: exercise.secondary, instructions: exercise.instructions,
+    tracking: exercise.tracking, load_type: exercise.loadType,
+    progression_group: stored?.progression_group ?? null, progression_level: stored?.progression_level ?? null,
+    deleted,
+  });
+}
+
+export const deleteExercise = (db: GymDb, exercise: Exercise) => together(db, () => storeExercise(db, exercise, true));
+export const restoreExercise = (db: GymDb, exercise: Exercise) => together(db, () => storeExercise(db, exercise, false));
+
+/** Also updates what is still planned with the exercise. Completed sets stay as they were logged. */
+export const saveExercise = (db: GymDb, exercise: Exercise, previous?: Exercise) => together(db, async () => {
+  await storeExercise(db, exercise, false);
+  const recount = !!previous && previous.tracking !== exercise.tracking;
+  if (!previous || (!recount && previous.loadType === exercise.loadType)) return;
+  // 8 to 12 reps makes no sense as 8 to 12 seconds.
+  const range = defaultRange(exercise.tracking);
+  if (recount) {
+    const lines = await db.rows('routine_exercises').filter((l) => !l.deleted && l.exercise_id === exercise.id).toArray();
+    for (const line of lines) await patch(db, 'routine_exercises', line.id, range);
+  }
+  const open = new Set(live(await db.rows('workouts').toArray()).filter((w) => !w.finished_at).map((w) => w.id));
+  const entries = live(await db.rows('workout_exercises').where('exercise_id').equals(exercise.id).toArray());
+  for (const entry of entries.filter((e) => open.has(e.workout_id))) {
+    if (recount) await patch(db, 'workout_exercises', entry.id, range);
+    const sets = live(await db.rows('sets').where('workout_exercise_id').equals(entry.id).toArray());
+    for (const set of sets.filter((s) => !s.completed_at)) {
+      await patch(db, 'sets', set.id, {
+        load_type: exercise.loadType,
+        weight_kg: exercise.loadType === 'bodyweight' ? null : set.weight_kg,
+        ...(recount && {
+          reps: exercise.tracking === 'reps' ? range.rep_min : null,
+          duration_seconds: exercise.tracking === 'time' ? range.rep_min : null,
+        }),
+      });
+    }
+  }
+});
+
 export async function addStarterPlan(db: GymDb, plan: StarterPlan) {
   const existing = await db.rows('routines').toArray();
   let position = Math.max(0, ...live(existing).map((r) => r.position));
@@ -127,7 +174,7 @@ async function exerciseRows(
       const before = last[i] ?? last.at(-1);
       return { table: 'sets' as const, row: {
         id: newId(), workout_exercise_id: entryId, position: i + 1, kind: 'working' as const,
-        load_type: exercise.loadType, weight_kg: before?.weight_kg ?? null,
+        load_type: exercise.loadType, weight_kg: exercise.loadType === 'bodyweight' ? null : before?.weight_kg ?? null,
         reps: exercise.tracking === 'reps' ? before?.reps ?? rep_min : null,
         duration_seconds: exercise.tracking === 'time' ? before?.duration_seconds ?? 30 : null,
         completed_at: null,
@@ -153,7 +200,7 @@ export async function startWorkout(db: GymDb, routine: RoutineRow | null, getExe
 
 export async function addToWorkout(db: GymDb, workoutId: string, exercise: Exercise, position: number) {
   await saveAll(db, await exerciseRows(db, workoutId, exercise, position, {
-    target_sets: 3, ...(exercise.tracking === 'time' ? { rep_min: 30, rep_max: 60 } : { rep_min: 8, rep_max: 12 }),
+    target_sets: 3, ...defaultRange(exercise.tracking),
   }));
 }
 
@@ -161,7 +208,7 @@ export async function addSet(db: GymDb, sets: SetRow[], entryId: string, exercis
   const last = sets.at(-1);
   await save(db, 'sets', {
     id: newId(), workout_exercise_id: entryId, position: (last?.position ?? 0) + 1, kind: 'working',
-    load_type: exercise.loadType, weight_kg: last?.weight_kg ?? null,
+    load_type: exercise.loadType, weight_kg: exercise.loadType === 'bodyweight' ? null : last?.weight_kg ?? null,
     reps: exercise.tracking === 'reps' ? last?.reps ?? 8 : null,
     duration_seconds: exercise.tracking === 'time' ? last?.duration_seconds ?? 30 : null,
     completed_at: null,

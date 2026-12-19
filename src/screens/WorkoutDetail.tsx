@@ -91,7 +91,7 @@ function SetForm({ set, name, onClose }: { set: SetRow; name: string; onClose: (
   const weighted = set.load_type !== 'bodyweight';
   const [weight, setWeight] = useState(set.weight_kg);
   const [amount, setAmount] = useState(timed ? set.duration_seconds : set.reps);
-  const ready = !!amount && (!weighted || weight !== null);
+  const ready = !!amount && (set.load_type === 'external' ? weight !== null : true);
   return (
     <Sheet title={name} onClose={onClose}>
       <form className="stack" onSubmit={async (event) => {
@@ -101,7 +101,7 @@ function SetForm({ set, name, onClose }: { set: SetRow; name: string; onClose: (
         onClose();
       }}>
         <div className="filters">
-          {weighted && <label className="field">Weight (kg)<NumberInput decimal max={2000} value={weight} onValue={setWeight} /></label>}
+          {weighted && <label className="field">{set.load_type === 'added' ? 'Added weight (kg)' : 'Weight (kg)'}<NumberInput decimal max={2000} value={weight} onValue={setWeight} /></label>}
           <label className="field">{timed ? 'Seconds' : 'Reps'}<NumberInput max={timed ? 3600 : 1000} value={amount} onValue={setAmount} /></label>
         </div>
         <button className="btn primary" disabled={!ready}>Save changes</button>

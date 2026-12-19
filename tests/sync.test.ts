@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { changeSet, finishWorkout, lastSession, savePref, saveSettings } from '../src/data/actions';
+import { changeSet, deleteExercise, finishWorkout, lastSession, restoreExercise, saveExercise, savePref, saveSettings } from '../src/data/actions';
 import { GymDb, patch, remove, save } from '../src/data/db';
+import { CATALOG } from '../src/domain/catalog';
 import type { SyncedRow, TableName, WorkoutRow } from '../src/domain/types';
 import { hasData, RejectedError, syncOnce, type Remote } from '../src/sync/engine';
 
@@ -68,6 +69,43 @@ afterEach(async () => {
   vi.useRealTimers();
   await phone.delete();
   await computer.delete();
+});
+
+describe('changing built-in exercises', () => {
+  const pullUp = CATALOG.find((e) => e.id === 'pull-up')!;
+  const entry = (id: string, workout_id: string) => save(phone, 'workout_exercises', { id, workout_id, exercise_id: 'pull-up', position: 1, rep_min: 8, rep_max: 12 });
+  const planned = { ...set('open', 8), load_type: 'bodyweight' as const, weight_kg: null, completed_at: null };
+
+  it('syncs an edit, a deletion and a restore under the same id', async () => {
+    await saveExercise(phone, { ...pullUp, name: 'Chin-up' }, pullUp);
+    await syncOnce(phone, server);
+    await syncOnce(computer, server);
+    expect(await computer.rows('custom_exercises').get('pull-up')).toMatchObject({ name: 'Chin-up', deleted: false });
+    await deleteExercise(computer, { ...pullUp, name: 'Chin-up' });
+    expect(await computer.rows('custom_exercises').get('pull-up')).toMatchObject({ name: 'Chin-up', deleted: true });
+    await restoreExercise(computer, { ...pullUp, name: 'Chin-up' });
+    expect((await computer.rows('custom_exercises').get('pull-up'))?.deleted).toBe(false);
+  });
+
+  it('lets the workout in progress use weight, and leaves finished work alone', async () => {
+    const workout = { routine_id: null, name: 'W', notes: '', started_at: '2026-01-01T10:00:00Z' };
+    await save(phone, 'workouts', { ...workout, id: 'now', finished_at: null });
+    await save(phone, 'workouts', { ...workout, id: 'old', finished_at: '2026-01-01T11:00:00Z' });
+    await entry('we1', 'now');
+    await entry('we2', 'old');
+    await save(phone, 'sets', planned);
+    await save(phone, 'sets', { ...planned, id: 'done', completed_at: '2026-01-01T10:05:00Z' });
+    await save(phone, 'sets', { ...planned, id: 'old', workout_exercise_id: 'we2' });
+    await saveExercise(phone, { ...pullUp, loadType: 'added' }, pullUp);
+    const types = await phone.rows('sets').toArray();
+    expect(Object.fromEntries(types.map((s) => [s.id, s.load_type]))).toEqual({ open: 'added', done: 'bodyweight', old: 'bodyweight' });
+  });
+
+  it('gives routines a fitting range when reps become seconds', async () => {
+    await save(phone, 'routine_exercises', { id: 'l', routine_id: 'r', exercise_id: 'pull-up', position: 1, target_sets: 3, rep_min: 8, rep_max: 12, suggested: false });
+    await saveExercise(phone, { ...pullUp, tracking: 'time' }, pullUp);
+    expect(await phone.rows('routine_exercises').get('l')).toMatchObject({ rep_min: 30, rep_max: 60 });
+  });
 });
 
 describe('offline sync', () => {

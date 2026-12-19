@@ -24,7 +24,9 @@ export interface Point {
 /** Weight and reps where possible. Otherwise what the exercise does have: reps, or seconds. */
 export type StrengthMeasure = 'oneRepMax' | 'weight' | 'reps' | 'time';
 export const measuresFor = (exercise: Exercise): StrengthMeasure[] =>
-  exercise.tracking === 'time' ? ['time'] : exercise.loadType === 'external' ? ['oneRepMax', 'weight', 'reps'] : ['reps'];
+  exercise.tracking === 'time' ? ['time']
+    : exercise.loadType === 'external' ? ['oneRepMax', 'weight', 'reps']
+    : exercise.loadType === 'added' ? ['reps', 'weight'] : ['reps'];
 
 /** The best completed set of each workout, oldest first. */
 export function strengthOverTime(trained: TrainedSet[], measure: StrengthMeasure): Point[] {

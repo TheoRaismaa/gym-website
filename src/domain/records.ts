@@ -68,6 +68,8 @@ export function recordsBroken(sets: SetRow[], sessionOf: (set: SetRow) => string
   for (const set of ordered) {
     const weight = set.weight_kg ?? 0;
     const reps = set.reps ?? 0;
+    // Bodyweight only is the same as nothing added.
+    const type = set.load_type === 'bodyweight' ? 'added' : set.load_type;
     const values = {
       weight: reps && set.load_type !== 'assisted' ? weight : 0,
       oneRepMax: oneRepMax(set) ?? 0,
@@ -78,7 +80,7 @@ export function recordsBroken(sets: SetRow[], sessionOf: (set: SetRow) => string
       const beats = (kind: keyof typeof values) => best[kind] && values[kind] > best[kind]! && kinds.push(kind);
       beats('weight');
       // A rep record is more reps than ever with this weight or a harder one.
-      const comparable = [...mostReps.values()].filter((d) => d.type === set.load_type
+      const comparable = [...mostReps.values()].filter((d) => d.type === type
         && (set.load_type === 'assisted' ? d.weight <= weight : d.weight >= weight));
       if (reps && comparable.length && reps > Math.max(...comparable.map((d) => d.reps))) kinds.push('reps');
       beats('oneRepMax');
@@ -86,8 +88,8 @@ export function recordsBroken(sets: SetRow[], sessionOf: (set: SetRow) => string
       if (kinds.length) broken.set(set.id, kinds);
     }
     for (const kind of ['weight', 'oneRepMax', 'time'] as const) best[kind] = Math.max(best[kind] ?? 0, values[kind]);
-    const key = `${set.load_type} ${weight}`;
-    if (reps > (mostReps.get(key)?.reps ?? 0)) mostReps.set(key, { type: set.load_type, weight, reps });
+    const key = `${type} ${weight}`;
+    if (reps > (mostReps.get(key)?.reps ?? 0)) mostReps.set(key, { type, weight, reps });
   }
   return broken;
 }

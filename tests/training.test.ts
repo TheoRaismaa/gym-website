@@ -47,6 +47,13 @@ describe('weight suggestions', () => {
     const result = suggest([set(null, 12, { load_type: 'bodyweight' })], { ...target, sets: 1, required: 1, loadType: 'bodyweight' })!;
     expect(result).toMatchObject({ kind: 'repeat', sets: [{ weight: null, amount: 13 }] });
   });
+  it('treats weight added to a bodyweight exercise as optional', () => {
+    const added = { ...target, sets: 1, required: 1, loadType: 'added' as const };
+    expect(suggest([set(null, 12, { load_type: 'added' })], added)).toMatchObject({ kind: 'repeat', sets: [{ weight: null, amount: 13 }] });
+    expect(suggest([set(10, 12, { load_type: 'added' })], added)).toMatchObject({ kind: 'increase', sets: [{ weight: 12.5, amount: 8 }] });
+  });
+  it('suggests nothing from sets that were counted differently', () =>
+    expect(suggest([set(null, 12)], { ...target, tracking: 'time' })).toBeNull());
   it('lowers assistance, but not below zero', () => {
     const assisted = { ...target, sets: 1, required: 1, step: 5, loadType: 'assisted' as const };
     expect(suggest([set(20, 12, { load_type: 'assisted' })], assisted)!.sets[0].weight).toBe(15);

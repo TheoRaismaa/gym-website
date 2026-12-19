@@ -30,13 +30,18 @@ const amountOf = (set: SetRow, tracking: Tracking) => (tracking === 'time' ? set
  * Returns null when there is nothing to build on.
  */
 export function suggest(last: SetRow[], target: Target): Suggestion | null {
-  if (!last.length || target.sets < 1) return null;
   const { required, repMin, repMax, step, loadType, tracking } = target;
+  if (!last.length || target.sets < 1) return null;
+  // Logged before the exercise was changed from reps to seconds, or back.
+  if (last.some((set) => (tracking === 'time' ? set.duration_seconds : set.reps) === null)) return null;
   const unit = tracking === 'time' ? 'seconds' : 'reps';
   const planned = Array.from({ length: target.sets }, (_, i) => last[i] ?? last[last.length - 1]);
   const reachedTop = last.every((set) => amountOf(set, tracking) >= repMax);
   const didAll = last.length >= required;
-  const weighted = loadType !== 'bodyweight' && last.every((set) => set.weight_kg !== null);
+  // Extra weight on a bodyweight exercise is optional, so sets without any don't have to count as 0 kg.
+  const weighted = loadType === 'added'
+    ? last.some((set) => !!set.weight_kg)
+    : loadType !== 'bodyweight' && last.every((set) => set.weight_kg !== null);
 
   if (reachedTop && didAll && weighted) {
     // With assistance, less help is the harder version.
@@ -46,7 +51,7 @@ export function suggest(last: SetRow[], target: Target): Suggestion | null {
     if (!atZero) {
       return {
         kind: 'increase',
-        sets: planned.map((set) => ({ weight: round(Math.max(0, set.weight_kg! + change)), amount: repMin })),
+        sets: planned.map((set) => ({ weight: round(Math.max(0, (set.weight_kg ?? 0) + change)), amount: repMin })),
         reason: `You reached ${repMax} ${unit} on every set last time, so ${assisted ? `use ${step} kg less help` : `add ${step} kg`}.`,
       };
     }
@@ -61,7 +66,7 @@ export function suggest(last: SetRow[], target: Target): Suggestion | null {
   });
 
   let reason: string;
-  if (reachedTop && !weighted) reason = `You reached ${repMax} ${unit} on every set. Keep adding ${unit}, or switch to a harder exercise.`;
+  if (reachedTop && !weighted) reason = `You reached ${repMax} ${unit} on every set. Keep adding ${unit}, or ${loadType === 'added' ? 'add some weight' : 'switch to a harder exercise'}.`;
   else if (reachedTop && !didAll) reason = `You did ${last.length} of ${required} sets last time. Do all ${required} at ${repMax} ${unit} before adding weight.`;
   else reason = `Not every set reached ${repMax} ${unit} last time, so ${weighted ? 'keep the weight and ' : ''}aim for ${tracking === 'time' ? `${more} seconds` : 'one rep'} more.`;
   return { kind: 'repeat', sets, reason };

@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useDb } from '../app/session';
-import { addStarterPlan, duplicateRoutine, move, removeAllRoutines } from '../data/actions';
+import { addStarterPlan, defaultRange, duplicateRoutine, move, removeAllRoutines } from '../data/actions';
 import { newId, patch, remove, save } from '../data/db';
 import { live, useLibrary, useRoutines, useSettings } from '../data/queries';
 import { groupOf } from '../domain/muscles';
@@ -209,8 +209,7 @@ export function RoutineEdit() {
       {picking && (
         <ExercisePicker title={picking === 'new' ? 'Add exercise' : 'Swap exercise'} library={library} onClose={() => setPicking(null)}
           onPick={(exercise) => {
-            const timed = exercise.tracking === 'time';
-            const range = timed ? { rep_min: 30, rep_max: 60 } : { rep_min: 8, rep_max: 12 };
+            const range = defaultRange(exercise.tracking);
             if (picking !== 'new') {
               const sameKind = library.get(picking.exercise_id).tracking === exercise.tracking;
               return edit(picking, { exercise_id: exercise.id, suggested: false, ...(!sameKind && range) });

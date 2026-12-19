@@ -332,4 +332,16 @@ table { width: 100%; border-collapse: collapse; }
 }
 /* Installed on an iPhone, only 100vh covers the whole screen from the start. */
 @media (max-width: 899px) and (display-mode: standalone) { .app { height: 100vh; } }
+/*
+ * The keyboard is open (see src/app/keyboard.ts). Panels hang from the top here: from the bottom, a search
+ * that finds less would shrink the panel and pull the search field down behind the keyboard.
+ */
+@media (max-width: 899px) {
+  [data-keyboard] .app { position: relative; top: var(--view-top); height: var(--view-height); }
+  [data-keyboard] .app > :is(.nav, .resume, .banner) { display: none; }
+  [data-keyboard] dialog {
+    inset-block: calc(var(--view-top) + env(safe-area-inset-top, 0px)) auto; margin-block: 0;
+    max-height: calc(var(--view-height) - env(safe-area-inset-top, 0px)); border-radius: 0 0 12px 12px;
+  }
+}
 @media (min-width: 900px) { .phone-only { display: none; } }
